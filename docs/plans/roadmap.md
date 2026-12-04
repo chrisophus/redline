@@ -30,17 +30,20 @@ different real problems, which is why `--samples` unions them.
 A plain `redline review` makes two calls. The first describes the change and
 writes the overview and one line per file. The second gets the findings, and
 reads the first call's prompt back out of the cache instead of paying for it
-again. `--verify`, off by default, adds the scout's lookups and a ruling behind them.
-`--cohorts N` above 1 splits the files into groups and sends one judging call
-per group, with `--plan` to stop after the split and `--only-cohorts` to judge
-part of it. `--defer-context` leaves the resolved context out of the prompt
-and lets any pass read an entry with `get_context`; see Context the reviewer
-pulls below. `--look` gives the judging passes `grep` and `read_lines`, so a
+again. `--verify`, off by default, adds the scout's lookups and a ruling behind
+them. `--cohorts N` above 1 splits the files into groups and sends one judging
+call per group, with `--plan` to stop after the split and `--only-cohorts` to
+judge part of it. `--defer-context` leaves the resolved context out of the
+prompt and lets any pass read an entry with `get_context`; see Context the
+reviewer pulls below. The lookups are on by default, and `--no-look` turns them
+off. The describing and judging passes get `grep`, `read_lines`, `list_docs`
+and `line_history`, plus `symbol_context` where `gorefactor` is on PATH, so a
 claim about code outside the diff is one they can check rather than only name.
-The prompts are files under `internal/review/prompts`. `post` gates on the ruling when one ran,
-holds back hedged wording and an unsure `info` remark, and keeps the reviewer's
-info findings in the review body instead of on the diff. An unsure warning or
-error posts.
+The prompts are files under `internal/review/prompts`. `post` gates on the
+ruling when one ran, holds back hedged wording and an unsure `info` remark, and
+keeps the reviewer's info findings in the review body instead of on the diff.
+An unsure warning or error posts, and an error also posts through hedged
+wording or a `none` question.
 
 Context comes from one provider per language. `gorefactor` resolves Go through
 `go/types`, and `tsrefactor` does the same for TypeScript through `ts-morph`,
@@ -77,59 +80,49 @@ So it was not missing context and it was not missing advice.
 
 | Item | What | Effort |
 |---|---|---|
-| **Let the review look things up itself** | Started, and the part that shipped is the cheap part. `--look` gives the judging passes `grep` and `read_lines`: they answer in the conversation, record nothing, and cost about 600 input tokens on the catalogue because it rides the cached prefix. That is two of the six tools the scout has. What is left is the rest of the shape - the reviewer asking gorefactor for callers resolved through a type checker, and the graph for a cross-language path - and the decision that follows: a reviewer that checks its own claims is a reviewer `internal/scout` and the ruling exist to serve, and there is then nothing left for a separate ruling to reconcile. Explore mode is not this: its `fetch_context` only indexes what the packet already resolved and cannot search the tree, so that loop buys a shorter prompt rather than more thought. Three runs on one real pull request have now measured it, same revision and model: plain 3 turns and $0.23; `--look --defer-context` 9 turns and $0.42, which read the source view and correctly retired a warning the plain run filed; `--look` with context inline 10 turns and $1.09, which found three things neither other run did, all of them drift between the diff and files outside it, including a UI footnote telling users a distortion cannot happen when the SQL still falls back to the case that causes it. So searching does find what the current shape cannot, and what it finds is cross-artifact inconsistency rather than the logic defects the gap above is chasing. One pull request cannot rank the three shapes, and the spread from $0.23 to $1.09 is the open question: deferring context is what makes searching cheap, and it is also the run that found the least. Hold the cost estimate loosely: Alibaba's `ocr` is this shape run all the way out, and on a 43-file change it went past $20 a review, blew through its own token cap by 150% to 235%, and posted two confident false positives while finding one real bug nothing else found. | L |
+| **Let the review look things up itself** | Started. The lookups are on by default and the describing and judging passes have five of them: `grep`, `read_lines`, `list_docs`, `line_history`, and `symbol_context`, which asks gorefactor for a Go symbol's callers resolved through the type checker and is left off the catalogue where `gorefactor` is not on PATH. The catalogue rides the cached prefix: 2454 input tokens with no lookups, 3888 with all five. What is left is the graph for a cross-language path, which stays on the scout because it needs a build artifact most repositories lack and matches by name, and the decision that follows: a reviewer that checks its own claims is a reviewer `internal/scout` and the ruling exist to serve, and there is then nothing left for a separate ruling to reconcile. Explore mode is not this: its `fetch_context` only indexes what the packet already resolved and cannot search the tree, so that loop buys a shorter prompt rather than more thought. Three runs on one real pull request measured it, when the judging passes had only `grep` and `read_lines`, same revision and model: plain 3 turns and $0.23; `--look --defer-context` 9 turns and $0.42, which read the source view and correctly retired a warning the plain run filed; `--look` with context inline 10 turns and $1.09, which found three things neither other run did, all of them drift between the diff and files outside it, including a UI footnote telling users a distortion cannot happen when the SQL still falls back to the case that causes it. So searching does find what the current shape cannot, and what it finds is cross-artifact inconsistency rather than the logic defects the gap above is chasing. One pull request cannot rank the three shapes, and the spread from $0.23 to $1.09 is the open question: deferring context is what makes searching cheap, and it is also the run that found the least. Hold the cost estimate loosely: Alibaba's `ocr` is this shape run all the way out, and on a 43-file change it went past $20 a review, blew through its own token cap by 150% to 235%, and posted two confident false positives while finding one real bug nothing else found. | L |
 | **A targeted check for the cross-file question** | The cache-key miss above is one question asked of every changed query or mutation: name what clears it, and show that what clears it covers this. Whether that belongs in the prompt as its own pass or in a pane as a structural check is untested, and what we know so far is that more advice in the prompt will not do it. Try it on the change that exposed the gap, where the answer is already known. | S |
-| **Context lines on grep** | `grepTree` returns one trimmed line per match and there is no `-C`. So the reviewer greps, cannot tell which of sixty matches is worth opening, and spends a `read_lines` turn to find out - the traces show it doing exactly that, three times in a row on one question. Turns are what the $1.09 is made of, so this is the cheapest thing that could reduce it: the line loop already holds the file, so it is a `context` parameter and two bounds. The cap has to move with it, from sixty matches to a ceiling on total lines, or one wide pattern returns three hundred. | S |
-| **`list_docs` in the findings pass** | The third run found the stale sibling doc by guessing a path. `list_docs` is the inventory that makes it a lookup rather than luck: every document in the tree with its first heading, one call, no arguments. It is also the only tool that answers a `rule`-kind question - did the team write this down - which currently has none on the judging side. A change that moves a metric definition almost always leaves some document behind, and grep answers that badly because you have to guess the word the doc used. | S |
-| **`gorefactor_context` in the findings pass** | The one remaining scout tool that strictly dominates what `--look` already has: callers resolved by type identity rather than matched as text, so they are facts and not leads. It is what would have given the reviewer a chance at the kind of finding that needs two files at once - the cohort-context filter bug in #81 needed the envelope contract and both providers' emission code, which no single file shows. Needs the binary and a Go tree, so it has to degrade to a note where either is missing. The graph tools stay on the scout: they need a build artifact most repositories lack, and they match by name, so their answers are leads and a findings pass would be filing claims grounded in a guess. | M |
+| **Context lines on grep** | `grepTree` returns one trimmed line per match and there is no `-C`. So the reviewer greps, cannot tell which of sixty matches is worth opening, and spends a `read_lines` turn to find out - the traces show it doing exactly that, three times in a row on one question. Turns are what the $1.09 is made of, so this is the cheapest thing that could reduce it: the line loop already holds the file, so it is a `context` parameter and two bounds. The cap has to move with it. Today it is 200 matches, and every lookup's output is cut at 32 KiB (`maxGrepMatches` and `maxLookupBytes` in `internal/scout`). The byte bound already stops one wide pattern from taking the conversation, but with context lines a match brings several lines, so the 200-match cap would become a ceiling on total lines. | S |
 | **Nothing here can run the code** | Three of four questions on one run were settled in minutes by building a request and printing it, and by sending one probe. Reading and grepping cannot get at that. The worktrees under `~/.redline/worktrees` are already checkouts of the revision under review, so building, running one test, or printing one request is within reach, and that is where the real risks were. | M |
-| **One finding a review, and it is the gates, not the prompt** | Observed on real runs and traced through the code, below under What holds a finding back. The judging prompt asks for every defect including uncertain ones, and six independent gates then hold most of them off the pull request; the two compound, since the prompt solicits doubt and the post gate discards it. Read `redline postmortem` or `.redline/reviews.jsonl` on a run that posted one thing to see which gate took the rest; loosen that one, not all of them. | S |
+| **One finding a review, and it is the gates, not the prompt** | Observed on real runs and traced through the code, below under What holds a finding back. Some gates have been loosened since: an unsure warning or error posts (0.14.0), and an error passes every gate except the ruling (#97). The judging prompt still asks for every defect including uncertain ones, and an unsure, hedged or `none`-question info or warning is still held off the pull request. Read `redline postmortem` or `.redline/reviews.jsonl` on a run that posted one thing to see which gate took the rest; loosen that one, not all of them. | S |
 | **Findings are "if X then Y", not claims** | Six findings over two runs were all of the form "if the SDK does X then this breaks". A reviewer that only produces those has handed the whole job to a lookup pass that costs a sixth as much. Worth counting on real runs: how many findings depend on a fact the reviewer could not get at. | S |
 | **A crash that can be found without a model belongs in a pane** | An index into a list a branch can leave empty is decidable by reading the code. Four runs were shown that exact line and said nothing, so this is not prompt work. | M |
 | **The ruling reads everything to judge a handful of findings** | One ruling call carried 274,471 characters to weigh six findings with two answers attached. The cache hides the cost but not the effect: a judge working under 120k tokens of unrelated material. Send it the findings, the hunks they point at, and the answers. | M |
-| **Tell it the code compiles** | `golangci-lint` cannot run unless the build succeeded, so a lint pane that ran is proof the code compiles. Pass that along, and say nothing when the pane failed. It is the only way to head off a false belief about the language, which no lookup can fix: `for turn := range opts.MaxTurns` was called invalid Go four times out of four under `go 1.26`. Blocked by the gorefactor crash under Lint and external tools, which is why that pane keeps failing here. Done when a review of range-over-int stops calling it invalid. | S |
+| **Tell it the code compiles** | `golangci-lint` cannot run unless the build succeeded, so a lint pane that ran is proof the code compiles. Pass that along, and say nothing when the pane failed. It is the only way to head off a false belief about the language, which no lookup can fix: `for turn := range opts.MaxTurns` was called invalid Go four times out of four under `go 1.26`. It was blocked by the gorefactor crash under Lint and external tools, which kept that pane failing here. The gorefactor v0.18.2 installed now does not crash on a `for` with no condition, and 0.22.0 runs the lint check on the Go that go.mod names, so check whether the pane runs before treating this as blocked. The prompt already names the linters that ran (`lintSentence` in `internal/review/prompt.go`), which is where the sentence would go. Done when a review of range-over-int stops calling it invalid. | S |
 | **Prefer a definition to a habit** | A ruling settled a question about what the SDK does by pointing at `internal/scout/tools.go` building the same type the same way, when the answer was a struct tag one file away in the module cache. The scout's brief ranks evidence against a finding above evidence for it, and does not rank a definition above another call site. | S |
 | **The scout cannot look outside the repository** | It now says so honestly: an empty search reports what it searched and what lies outside. The module cache is still out of scope, so a question about a dependency still ends at "nobody can check that here". | M |
-| **Effort quietly thins the checking** | At `--effort high` the reviewer asked one question about three findings; at `low` it asked two about six. The finding that got a lookup is the one that reached the pull request. Worth knowing before any default moves, and a real run's postmortem already records which findings were asked about. | S |
+| **Effort quietly thins the checking** | At `--effort high` the reviewer asked one question about three findings; at `low` it asked two about six. The finding that got a lookup is the one that reached the pull request. The default moved to `medium` in 0.14.0 without this being measured. A real run's postmortem already records which findings were asked about. | S |
 
 ## What holds a finding back
 
 A review of a real change tends to post one comment, and the reason is in the
 code rather than in the model. The judging instruction is deliberately wide:
-*report every defect you find, including ones you are unsure about or judge to
-be low severity; do not filter for importance or confidence here.* What comes
-back then has to clear six independent gates to reach a line on the pull
-request, and a finding held by any one of them stays on the report and off the
-change:
+*report every defect you find, including ones you are unsure about and ones you
+judge to be low severity. Do not filter for importance or confidence here.*
+What comes back then has to clear six independent gates to reach a line on the
+pull request, and a finding held by any one of them stays on the report and off
+the change:
 
 | Gate | Rule | Where |
 |---|---|---|
-| The question kind is `none` | folded to low confidence, withheld | `findings/review.go` `effectiveConfidence` |
-| The reviewer rated it low | withheld | `post.go` `lowConfidence` |
-| Hedged wording, twelve phrases including `nit:` and `worth noting` | withheld | `post.go` `hedges` |
+| The question kind is `none` | withheld at info and warning; an error posts | `post.go` `unfalsifiable` |
+| The reviewer rated it low | withheld at info only; shown behind a `Low confidence` chevron with `body_include: low-confidence` | `post.go` `withheldForConfidence` |
+| Hedged wording, twelve phrases including `nit:` and `worth noting` | withheld at info and warning; an error posts | `post.go` `hedges` |
 | Severity `info` | never a line comment; rides in the review body | `post.go` `lineOnDiff` |
-| With `--verify`, any ruling but `kept` | withdrawn, justified, unverifiable and already-raised all fold to low | `rule.go` `Apply` |
-| Already answered on an earlier thread | suppressed before the ruling runs | `alreadyRaised` |
+| With `--verify`, any ruling but `kept` | withdrawn, justified, unverifiable and already-raised stay off the pull request at every severity | `post.go` `refused`, `rule.go` `Apply` |
+| Already answered on an earlier thread | suppressed before the ruling runs; `--repeats` adds a model check for the same finding worded differently | `rule.go` `alreadyRaised`, `repeat.go` |
 
-Two of these compound. The prompt asks the model to include what it is unsure
-of, and the post gate discards whatever it marked unsure. So every honest
-"this looks wrong but I cannot be certain" the instruction solicits is thrown
-away downstream, and what posts is the intersection of rated-high, unhedged
-and, under `--verify`, kept. One a review is about what that intersection
-should produce. The number that matches: on PR #46 the review delivered five of
-fifteen findings, nine of the ten held back were `unverifiable`, and six of
-those nine were the `diff`-kind claim 0.12.0 now checks, so a `--verify` run
-should already be looser than it was.
+Two of these compound at info. The prompt asks the model to include what it is
+unsure of, and the post gate discards an info finding it marked unsure. A
+warning or error the model is unsure of now posts with its doubt attached, but
+a hedged or `none`-question warning is still held, and under `--verify` nothing
+posts that the ruling did not keep. On PR #46, before 0.14.0 loosened the
+confidence gate, the review delivered five of fifteen findings, nine of the ten
+held back were `unverifiable`, and six of those nine were the `diff`-kind claim
+0.12.0 now checks, so a `--verify` run should already be looser than it was.
 
-Two things about the gates are worth deciding rather than assuming:
+One thing about the gates is worth deciding rather than assuming:
 
-- **Low confidence is doing double duty.** It is the rule for "the reviewer
-  doubted it" and also the mechanism every other gate folds into: a ruling that
-  did not keep, and a `none` question, both become low confidence. The
-  postmortem therefore cannot tell a finding the model doubted from one the
-  ruling could not settle, and those say opposite things about whether the
-  gate is too tight. Keeping the reason with the fold would let the funnel be
-  read.
 - **Unverifiable is treated as wrong.** A ruling that could not settle a finding
   folds it exactly as one that refuted it. An unsettled finding is not a false
   one, and this is the most defensible gate to loosen. The shape that loosens
@@ -204,27 +197,27 @@ What the research behind it said, and what was changed because of it:
 
 | Item | What | Effort |
 |---|---|---|
-| **The providers reach further out** | Shipped in both, gorefactor 0.18.0 and tsrefactor 0.1.0. A caller carries its whole enclosing function instead of the use line plus two, keyed on the declaration so two uses in one function ship it once. A `callee` role says what the change calls, which is the other half of most contract defects and of the cache-key miss above. An `indirect-caller` role carries the second hop. The `type` role reaches past a signature to field types, body types and what a changed type refers to; the interface a changed type implements is sent rather than only named; a changed interface brings its implementations, matched on a shared member rather than on still satisfying it, because an interface that gains a method is exactly when its implementations stop satisfying it; tests that reach the change through a caller are emitted, which is the cross-package test the role never reported. History caps are flags. tsrefactor also resolves `.js`, makes the functions inside a function declarations, and reports the cache-key coverage question as an unknown rather than as a resolved role, since matching two key literals is a guess. | done |
 | **Speculative findings about unseen callers** | On the clean fixture both runs flagged a nil return for callers that might exist. A finding should depend on code the reviewer saw or read. Measure a sentence to that effect on the clean pair. | S |
-| **The describing pass reads context too** | It fetched the caller on both synthetic runs. Cheap here, but it is not the pass that needs it. | S |
+| **The describing pass reads context too** | It fetched the caller on both synthetic runs. Cheap here, but it is not the pass that needs it. Since 0.21.0 it may also use the lookups, so whatever decides this has to cover both. | S |
 | **Try it on the cache-key PR** | The real miss this is aimed at, with tsrefactor's context and a large change, where the relevant entry is one of many. Unblocked: whole calling functions have shipped, so the page's caller now carries the panel render four lines below the hook call, and the callee role carries both the hook and the panel when the page is what changed. Nothing has run it on the real change yet, and that is the next thing worth a model call. | S |
-| **Decide whether context defers by default** | Not before it has run on real changes with the extended providers. | S |
+| **Decide whether context defers by default** | A change over the size ceiling already defers it: the run holds diffs back behind `get_diff` and leaves context to `get_context` instead of refusing the review. Every other change still sends context inline unless `--defer-context` or `--plan` is given. Not before it has run on real changes with the extended providers. | S |
 
 ## Cohorts
 
 A review can split the files into groups and judge each group in its own call.
 That ships, off by default, as `--cohorts N` on an ordinary review: one, the
-default, is no split. The split rides on the describing form as a field, so a
-split run and an unsplit one send the same tools.
+default, is no split. The describing pass draws the split with `add_cohort`,
+which is on the tool list of every run, so a split run and an unsplit one send
+the same tools.
 
 | Item | What | Effort |
 |---|---|---|
 | **The merge stage** | One call behind the groups that gets every group's findings numbered together, plus the scout's answers, and returns the rulings, the deduplicated comments and the final review. Dedup by `UnionKey`, which prefers the finding's question to its wording. With one group it is the ruling as it ships today. `--merge-context` decides whether it reads the whole cached prompt, which is where a connection between two groups can still be spotted, or only the findings and the change summary, which is cheaper. | M |
 | **Divide the scout's allowance** | `--scout-budget shared\|per-cohort`. The allowance is $0.25 for one change, and one scout per group spends that N times over. Shared divides it; per-cohort multiplies the bill on purpose. | S |
-| **Judge only the groups that changed** | On the second round of reviewing a pull request, don't redraw anything and judge only the groups whose files moved. What's missing: keeping the split in `session.json`, a way to look up the head SHA of the last review of this pull request (the ledger stores `revision` as `baseSHA:headSHA` and nothing queries it by pull request), matching `git diff lastSHA..newHEAD` onto the saved split by file path with `repairPartition`'s fallback for new or moved files, and a CI step that restores the previous `.redline` artifact, which the workflow already uploads with fourteen-day retention. This saves the describing call and the judging calls for files nobody touched. It does not save the cache, which expires in minutes while a review round takes days. | M |
+| **Judge only the groups that changed** | On the second round of reviewing a pull request, don't redraw anything and judge only the groups whose files moved. Some of it exists. Each reviewed head keeps its session under `.redline/sessions/pr-N/<head-sha>/`, and that session's `review.json` holds the split. The posted review's marker carries the commit it reviewed, and `post --recap` already reads it. `--reuse-synopsis` reuses a saved split and `--only-cohorts` judges part of it, but the reuse is refused when the saved review was written against a different change, which a new head always is. What's missing: matching `git diff lastSHA..newHEAD` onto the saved split by file path with `repairPartition`'s fallback for new or moved files, judging only the groups that match, and, where reviews run in CI, a step that keeps `.redline` between runs. No workflow in this repository saves it. This saves the describing call and the judging calls for files nobody touched. It does not save the cache, which expires in minutes while a review round takes days. | M |
 | **Spend the freed room on context when reviewing narrowly** | A review of one group leaves most of the size limit unused, because only that group's files are competing for it. That room could carry what a full review drops: design notes and path-scoped rules for the area, more test context, and the languages no resolver covers. Untested, and it needs the row above first. | M |
 | **Check the premise** | `redline review --stats` on a real ledger, which now groups by shape. The arithmetic: median output times the model's output-to-input price ratio, five on Sonnet, against median input. If input wins, then no rearrangement of calls saves money and the case for splitting is about quality and speed. | S |
-| **Decide the default** | The split is off by default and there is no measurement that would turn it on now that arm sweeps are retired. Decide it from use: run it on real changes for a while and see whether the comments are better and whether anyone minds the cost. | S |
+| **Decide the default** | The split is off by default. `redline history` sets split reviews beside ones judged in one call, and `history --ask` asks a model whether each saved change should have been split, but nothing has used either to decide the default. Decide it from use: run it on real changes for a while and see whether the comments are better and whether anyone minds the cost. | S |
 
 Things a new stage has to live with, each measured rather than read in a
 document:
@@ -233,7 +226,11 @@ document:
   is set by the instruction at the end, not by giving it less to read.
 - Every pass answers with small tool calls over a turn loop: `set_overview`,
   `describe_file`, `add_cohort`, `add_comment`, `rule` and `done`, none of them
-  strict, the same six on every call, so the cache holds across passes. Each
+  strict, plus the lookups and a few calls that depend on how the run was
+  started. Every call of a run sends the same list, so the cache holds across
+  passes. The exception is a describing call on a model of its own, which
+  shares no cache with the judging call, so the judging call drops the
+  walkthrough tools. Each
   call is checked against its schema and a bad one is sent back to be fixed;
   what a pass recorded is kept however it ends, and a pass that stops before
   `done` says so on the report. This replaced one strict form per stage,
@@ -254,8 +251,8 @@ document:
   call that used it. The one-hour write costs twice as much and buys nothing
   while calls are seconds apart.
 - A `tool_choice` that requires a call is refused outright on Fable 5.1 and
-  Mythos 5.1, so those models are left to choose and told which calls answer
-  the pass in words.
+  Mythos 5.1. No call requires one now on any model: every model is left to
+  choose and told which calls answer the pass in words.
 - Splitting shrinks the job a call is given, not the tokens it reads.
 - `--plan` is not a cheap preview. It pays the full cache write, $0.72 to
   $0.95 on a 43-file change on Sonnet, and only pays off if a judging call
@@ -263,9 +260,10 @@ document:
 - Group names come from a live model call, so two runs over one change can
   name and split it differently. That is why `--only-cohorts` falls back to
   matching a file path.
-- `--thinking` is a big multiplier with unclear return. One eight-file group
-  took 10m26s and $1.41 with it, against 8.6s and $0.056 without, and produced
-  three findings, two of them useful.
+- Thinking is a big multiplier with unclear return. One eight-file group
+  took 10m26s and $1.41 with the old `--thinking` flag, against 8.6s and
+  $0.056 without, and produced three findings, two of them useful. The flag is
+  gone, and every call now asks for adaptive thinking at the run's effort.
 - Narrowing does buy precision on the files a call is given. The one-group run
   found an extension of a known bug that no full-diff run surfaced, from
   Redline, `ocr` or Copilot.
@@ -275,7 +273,9 @@ document:
 Almost every awkward thing above exists to keep the prompt cache warm. The
 answer travels as tool calls because the normal way to ask for structured
 output comes before the prompt in the request, and changing it between calls
-throws the cache away. Model and effort are pinned for the whole run. The passes are
+throws the cache away. Model and effort are pinned for the whole run, except
+that the describing call can move to a model of its own and pay for its own
+cache. The passes are
 siblings rather than one conversation, each one re-sending the same material
 with a different instruction stuck on the end, though each pass is now a short
 conversation of its own.
@@ -284,14 +284,14 @@ What that buys, measured once: $0.3161 of input against $0.2196 on the same
 pair of calls, so about 30% of the input and 16% of the run. Worth having.
 Probably not worth the shape of the whole program.
 
-Worth trying, and nobody has:
+Worth trying:
 
 | Item | What | Effort |
 |---|---|---|
 | **Make it a conversation** | Describing call, then the judging turn as the next message in the same conversation. History that only grows is what the cache is designed for, so the saving mostly comes for free instead of being engineered for. It also means the judging call can see what the describing call actually said rather than being handed a rendering of it. What it gives up is running the groups at the same time, since a conversation is a chain. | M |
 | **Use structured outputs like everyone else** | Ask for JSON the documented way, per call, with the form that fits that call. Costs a cache write per shape change. Price it: one review both ways, same change, compare the bill and the findings. | S |
-| **Let each call pick its own model and effort** | The describing call does not need the model that finds bugs. Cheaper there, stronger where it counts, is the obvious arrangement and the cache is the only reason it is off the table. Same test: run it both ways and read the bill. | S |
-| **Use tools for looking things up** | Half true now. `--look` gives the judging passes `grep` and `read_lines`, so the tools are no longer only output shapes; the recording tools still are, and the rest of the scout's surface is still on the far side of a lookup pass. Same point as the first row of the gap section. | L |
+| **Let each call pick its own model and effort** | The describing call can already move, with `--synopsis-model` and `--synopsis-effort`. Worked out at Sonnet 5 and `gpt-5.6-luna`, that saves the walkthrough's output and nothing else, since the cache write moves to the judging call: 7% of a review on a 50k prefix and 3% on a 250k one. What is left is the findings and ruling passes, which still share one model and effort, and the bill from a real review run both ways. | S |
+| **Use tools for looking things up** | Mostly true now. The lookups are on by default and the judging and describing passes can call `grep`, `read_lines`, `list_docs`, `symbol_context` and `line_history`, plus `get_diff` for a diff held back from an oversized change. The recording tools are still only output shapes, and the scout's graph tools, `graph_affected` and `graph_path`, are still on the far side of a lookup pass. Same point as the first row of the gap section. | L |
 
 The decision this section is heading for: keep engineering around the cache,
 or take the simpler shape and pay more. Two reviews of one real change, run
@@ -360,11 +360,11 @@ somebody might want this section back.
 | Item | What | Effort |
 |---|---|---|
 | **Smoke test** | One fixture, one sample, whenever the prompts or the assembly change. Does a review come back, does it parse, does it describe only the files it was shown. Cents, not sweeps. | S |
-| **A ledger row per finding** | `reviews.jsonl` keeps cost, duration, stop reason and a count, and `review.json` is overwritten every run, so nothing survives to be counted later. Write a row per finding with its id, confidence and ruling. This is the denominator for everything in the next section. | S |
+| **A ledger row per finding** | `reviews.jsonl` keeps cost, duration, stop reason and a count. Each reviewed head now keeps its own session under `.redline/sessions/pr-N/<sha>/`, and `redline dispositions --jsonl` writes a `findings.jsonl` rebuilt from GitHub. What is left is a row per finding written when the review runs, with its id, confidence and ruling. This is the denominator for everything in the next section. | S |
 
 ## Reading back what happened to a finding
 
-Nothing measures whether a posted finding was any good. The people reading
+`redline dispositions` now says whether each posted finding was fixed, declined, left open or went stale. The people reading
 these reviews already say what they think: they resolve a thread, react to it,
 reply explaining why it is wrong, or merge without touching it. A finding
 nobody replied to, nobody reacted to, sitting on lines the author never went
@@ -378,9 +378,9 @@ place for a statistic about all of them.
 
 | Item | What | Effort |
 |---|---|---|
-| **Record what was posted** | A row per finding when `post` runs, keyed by fingerprint plus repository and pull request. Without it there is no denominator. Half of it is the ledger row in the section above. | S |
-| **Read the threads back** | `redline feedback --pr N`, or a scheduled job over recent pull requests, matching threads to fingerprints and writing down what happened: disputed, acted on, ignored, quietly resolved. `internal/feedback` already reads the markers and has `Answered` and `Disputed`. Count a reply as answered without waiting for the thread to close, because people reply first and close later. | M |
-| **Report it** | `redline stats`: by substrate, by severity, by source, by ruling, over a window. It answers which checks get argued with most, whether model findings land better or worse than deterministic ones, and whether the share of changes that deserve no comment is anywhere near the three in ten the prompt assumes. | S |
+| **Record what was posted** | `redline dispositions` rebuilds the rows from GitHub afterwards. What is left is `post` writing a row per finding when it runs, keyed by fingerprint plus repository and pull request. Half of it is the ledger row in the section above. | S |
+| **Read the threads back** | `redline dispositions --pr N` and `--recent` already match threads to findings and record fixed, declined, open or stale, and `--jev` reads free-text replies. What is left is a scheduled job over recent pull requests, and a count of ignored and quietly resolved threads. Count a reply as answered without waiting for the thread to close, because people reply first and close later. | S |
+| **Report it** | `redline dispositions` prints a summary, but there is no `redline stats`: by substrate, by severity, by source, by ruling, over a window. It answers which checks get argued with most, whether model findings land better or worse than deterministic ones, and whether the share of changes that deserve no comment is anywhere near the three in ten the prompt assumes. | S |
 | **Act on it** | A check that gets disputed more often than acted on is a candidate for demotion to info. A rule disputed on the same grounds repeatedly is a candidate for an exclusion. A tool that tunes itself toward what reviewers accept will learn to say less, and the finding people most want to ignore is sometimes the one they most need, so this informs a person changing a default rather than closing the loop on its own. | M |
 | **Pin, and write one rule down** | Not this repository. The consumer's `REDLINE_VERSION` on a build that has the thread-memory work, and a committed `review.instructions` for feed ingest parity. `redline learnings` drafts path-scoped rules from replies and nobody ran it between two reviews of the same commit, which is why the same lesson got paid for twice. Two findings from the PR #1360 investigation are also still open on that repository's main, a `clearAllFilters` scope leak and a no-usage rule that lost its `UsageHistory` guard, written up as a ticket and not filed. | S |
 
@@ -396,7 +396,7 @@ themselves.
 | Catch model-written junk before it posts | A ruling once emitted `…the finding claims.dependencies.python.org.(placeholder)` into a verdict. It was in neither request nor the review response, so the model made it up, and it rendered into `report.md` and would have gone to a pull request. Bare domains and placeholder-shaped fragments in model text are cheap to catch. | S |
 | The report must not contradict itself | `report.md` said no agent review was merged while `review.json` recorded the change under review and the report printed its five comments. The staleness note and the merged findings cannot be allowed to disagree. | S |
 | Let the reviewer say a pane is wrong | Two `sibling-missing-file` findings claimed a capability was tested on one side only, and a test file in the same diff tested both. The reviewer can build on a pane's finding but has no way to contradict one. Wants a rebuttal in the output form, checked like any other finding, and never able to clear an error-level gate. | M |
-| Hand the unknowns to the reviewer | Two Copilot findings matched entries already in Redline's own list of what it could not determine. That list is printed for the person and never given to the reviewer as work. | S |
+| Hand the unknowns to the reviewer | Two Copilot findings matched entries already in Redline's own list of what it could not determine. The judging prompt already lists those entries under "Not determined by any check" (`priorsSection` in `internal/review/prompt.go`), so the reviewer does not read silence as a pass. What is left is asking it to try to settle each entry with the lookups and say what it found. | S |
 | Test the claims in the description | The pull request title, body and commit messages now render under `## The change`. What is left is asking the reviewer to check each claim against the code rather than read it as background. Copilot does this by default and caught two bugs that way. | S |
 | Click a line, see the tests that cover it | The coverage profile knows covered from uncovered but not which test ran a line. That needs per-test coverage, which means running the suite many times, so it cannot be part of `run`, which stays free. An opt-in command that writes a line-to-tests map the report reads. Mutation testing wants the same data, so build it once. | L |
 | Interface section | A placeholder that only ever renders a gap. Screenshots from an agent, a deterministic list of what UI moved, or drop the section. | M |
@@ -447,7 +447,7 @@ change actually looked at.
 | Install steps for dependencies | `ui/node_modules` in a detached review worktree, confirmed live: eslint failed because `ui/node_modules/.bin/eslint` was missing, so every UI change reviewed from a detached worktree gets no lint at all. Same shape as the `ui-embed` entry that already ships. | S |
 | Mutation runs, opt-in | A profile with `produce: make mutate` scoped to changed packages. Slow and needs a database, so never part of the default prepare step. | S |
 | Generated-code drift pane | Run the generators and diff, reporting which generated files drifted. | M |
-| Say how stale a slow profile is | When `coverage.out` or `mutants.json` is older than the diff, say by how much in the report and in `findings.json`. Half done. | S |
+| Say how long ago a slow profile was made | The coverage result carries a `stale` flag in `findings.json` and the report warns when `coverage.out` is older than a changed file. It does not say by how much, and `mutants.json` has no such check. | S |
 | More than one profile at once | Go coverage beside UI lcov: apply scope per profile and merge what was examined without double counting. | M |
 | `redline.toml` runtime config | One config for database URL, migrate command, seed and routes, to be designed when the first runtime pane ships. | L |
 
@@ -549,15 +549,17 @@ consumers need placeholder directories, which the setup skill should say.
 7. Generated-drift pane, Go only to start.
 8. The merge stage, so the split's findings get deduplicated and ruled in one
    place.
-9. Run `--look` on the cache-key change and on PR #46, which is the only thing
+9. Run a review on the cache-key change and on PR #46 with the lookups, which
+   are now on by default, and once with `--no-look`. That is the only thing
    that can say whether a reviewer that searches is worth its turns. Every row
    above is work; this one is the measurement the first row of the gap section
    is waiting on.
 10. Read the funnel on a review that posted one comment, then loosen the gate
-    that took the rest. Two candidates before any reading: keep the reason a
-    finding was folded to low confidence, so the postmortem can tell doubt from
-    an unsettled ruling; and let an unverifiable finding reach the author as a
-    question rather than as nothing.
+    that took the rest. The postmortem can now tell doubt from an unsettled
+    ruling, because a finding keeps its ruling apart from its confidence. One
+    candidate before any reading: let an unverifiable finding reach the author
+    as a question rather than as nothing.
 
-Two came off this list. `--note` shipped, and a `diff` question's claim is now
-checked against what the prompt carried rather than taken on trust.
+Some came off this list. `--note` shipped, a `diff` question's claim is now
+checked against what the prompt carried rather than taken on trust, and a
+finding's ruling is kept apart from its confidence.
