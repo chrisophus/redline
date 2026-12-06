@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# Before a push: the checks the pushed commits can affect. A push that changes only docs takes a
+# second. One that changes Go code, or a file the tests or the linter read, runs gofmt, go vet,
+# go build, golangci-lint at CI's version and the whole test suite with -race: about 20 seconds on
+# an idle machine with warm caches, a minute and a half with cold ones. The coverage report, the release
+# config check, the benchmarks and mutation testing stay in CI (.github/workflows/ci.yml).
+# Sandbox Studio runs this hook as a check (.sandbox/sandbox.yaml, checks: hooks).
+#
+# git passes the remote's name and URL as arguments and, on stdin, one line per ref it pushes:
+#   <local ref> <local sha> <remote ref> <remote sha>
+# Run with no stdin (by hand, or by an agent: .githooks/pre-push </dev/null), it checks the
+# commits on HEAD that origin/main does not have.
+set -uo pipefail
+export PATH="$PATH:/usr/local/go/bin"
+# In a studio slot, keep Go's caches in the slot (warm across turns, removed with it), not in the user's home.
+if [ -n "${SANDBOX_SLOT_DIR:-}" ]; then
+  export GOCACHE="$SANDBOX_SLOT_DIR/gocache" GOMODCACHE="$SANDBOX_SLOT_DIR/gomod" GOFLAGS=-mod=mod
+  export GOLANGCI_LINT_CACHE="$SANDBOX_SLOT_DIR/golangci-lint"
+fi
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+files=""
+everything=0
+
+# add_range <head> <remote sha or empty>: the files changed by the commits <head> adds.
+add_range() {
+  local head=$1 base=$2
+  if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+    base="$(git merge-base "$head" origin/main 2>/dev/null)" || base=""
+  fi
+  if [ -z "$base" ]; then
+    everything=1
+    return
+  fi
+  files+="$(git diff --name-only "$base" "$head")"$'\n'
+  [ "$(git rev-parse "$head")" = "$(git rev-parse HEAD)" ] || other_head=1
+}
+
+other_head=0
+lines=0
+if [ ! -t 0 ]; then
+  while read -r _ local_sha _ remote_sha; do
+    lines=$((lines + 1))
+    [[ $local_sha =~ ^0+$ ]] && continue # a branch being deleted
+    [[ $remote_sha =~ ^0+$ ]] && remote_sha=""
+    add_range "$local_sha" "$remote_sha"
+  done
+fi
+[ "$lines" -gt 0 ] || add_range HEAD ""
+
+# The checks run on the working tree, so say when it is not what is being pushed.
+if [ "$other_head" = 1 ]; then
+  echo "pre-push: pushing a commit other than HEAD; checking the working tree at HEAD" >&2
+fi
+if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+  echo "pre-push: the working tree has uncommitted changes, and they are checked too" >&2
+fi
+
+# Several tests run `git init` in a temporary directory. Under the studio this hook runs with
+# GIT_DIR and GIT_WORK_TREE pointing at the studio's clone, and a test's git would inherit them and
+# write there. Everything git needed from them is read above.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+
+# Go checks run for Go code and for the files the tests or the linter read: testdata, the
+# prompts embedded under internal/, and the Makefile, ci.yml and .golangci.yml that
+# internal/toolchain holds to the same versions. Docs and skills alone skip them.
+go=0 scripts=()
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  case "$f" in
+    *.go | go.mod | go.sum | cmd/* | internal/* | testdata/* | Makefile | .golangci.yml | .github/* | .claude/hooks/*) go=1 ;;
+  esac
+  case "$f" in
+    *.sh | .githooks/* | .claude/hooks/*) [ -f "$f" ] && scripts+=("$f") ;;
+  esac
+done <<<"$files"
+if [ "$everything" = 1 ]; then
+  echo "pre-push: no merge base with origin/main; running every check" >&2
+  go=1
+  mapfile -t scripts < <(git ls-files '*.sh' '.githooks/*' '.claude/hooks/*')
+fi
+
+failed=()
+step() {
+  local name=$1 start=$SECONDS
+  shift
+  echo "pre-push: $name" >&2
+  if "$@"; then
+    echo "pre-push: $name ok ($((SECONDS - start))s)" >&2
+  else
+    echo "pre-push: $name FAILED ($((SECONDS - start))s)" >&2
+    failed+=("$name")
+  fi
+}
+
+# The same gofmt scope CI and `make fmt` use.
+gofmt_all() {
+  local bad
+  bad="$(gofmt -l ./cmd ./internal)"
+  [ -z "$bad" ] || { echo "gofmt would change:" >&2; echo "$bad" >&2; return 1; }
+}
+
+# The golangci-lint release CI pins, read from ci.yml so the two cannot drift (internal/toolchain
+# holds ci.yml and the Makefile to the same number). go run fetches it once; later runs use the
+# module cache and golangci-lint's own cache, under a second when nothing changed.
+lint() {
+  local ver
+  ver="$(awk '/golangci\/golangci-lint-action/{f=1} f && /version:/{print $2; exit}' .github/workflows/ci.yml)"
+  case "$ver" in
+    v2.*) ;;
+    *) echo "no golangci-lint v2 version in .github/workflows/ci.yml (found '$ver')" >&2; return 1 ;;
+  esac
+  go run "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$ver" run ./...
+}
+
+parse_scripts() {
+  local f bad=0
+  for f in "${scripts[@]}"; do
+    bash -n "$f" || bad=1
+  done
+  return "$bad"
+}
+
+[ "${#scripts[@]}" = 0 ] || step "shell scripts parse" parse_scripts
+if [ "$go" = 1 ]; then
+  # Build, lint and test with the Go that go.mod names, as CI does, whatever Go the host has: the
+  # pinned golangci-lint cannot read the export data of a newer Go. go fetches this toolchain on
+  # first use. The toolchain line wins over the go line, as in the Makefile.
+  GOTOOLCHAIN="$(awk '/^toolchain /{t=$2} /^go /{g=$2} END{if (t != "") print t; else {if (split(g, p, ".") == 2) g = g ".0"; print "go" g}}' go.mod)"
+  export GOTOOLCHAIN
+  gofmt_bin="$(go env GOROOT)/bin/gofmt"
+  [ -x "$gofmt_bin" ] && gofmt() { "$gofmt_bin" "$@"; }
+  step gofmt gofmt_all
+  step "go vet" go vet ./...
+  step "go build" go build ./...
+  step golangci-lint lint
+  # internal/boundary (the package layering) is part of this run; a failure there names it.
+  step "go test -race" go test -race ./...
+fi
+
+if [ "$go" = 0 ] && [ "${#scripts[@]}" = 0 ]; then
+  echo "pre-push: nothing to check for these changes" >&2
+fi
+if [ "${#failed[@]}" -gt 0 ]; then
+  echo "pre-push: push stopped, failed: ${failed[*]} (git push --no-verify skips this hook)" >&2
+  exit 1
+fi

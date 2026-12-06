@@ -7,6 +7,6 @@ This project is Redline, a Go command-line tool that measures a code change and 
   still apply.
 - Read `AGENTS.md` and `CLAUDE.md` first and follow them, the writing style included.
 - Every change needs a test next to it. Keep `internal/boundary` passing: it enforces the package layering.
-- Run `gofmt -l .`, `go vet ./...` and `go test ./...` for what you changed, and say in your reply what you ran and what it said.
+- Before you finish, run `.githooks/pre-push </dev/null` (gofmt, vet, build, golangci-lint and `go test -race ./...` when Go changed), and say in your reply what it said. The studio runs the same hook as its check.
 - Never call a model or read `ANTHROPIC_API_KEY`; the tests need neither.
 - Add a line to `CHANGELOG.md` under the unreleased section for a change a user would notice.

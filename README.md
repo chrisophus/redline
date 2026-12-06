@@ -122,6 +122,21 @@ make install-repo REPO=/path/to/repo    # copies both skills into .claude/skills
 
 A project skill overrides the personal one. Teammates still need the binary.
 
+To work on Redline itself, turn on the git hooks in `.githooks` once per clone:
+
+```
+git config core.hooksPath .githooks
+```
+
+`pre-commit` checks that the staged Go files are gofmt-formatted and the staged
+shell scripts parse, in about a second. `pre-push` runs gofmt, `go vet`,
+`go build`, golangci-lint at the version CI pins and `go test -race ./...` when
+the pushed commits change Go code or a file the tests read. That is about 20
+seconds with warm caches; a push that changes only docs takes a second. CI
+(`.github/workflows/ci.yml`) runs the same and also the coverage report, the
+goreleaser check, benchmarks and mutation testing. Sandbox Studio runs these two
+hooks as its checks (`.sandbox/sandbox.yaml`).
+
 ## Use
 
 ```
