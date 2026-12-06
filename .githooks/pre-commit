@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Before a commit, in about a second: the staged Go files are gofmt-formatted and the staged shell
+# scripts parse. It checks the staged copy of each file, so an unstaged fix cannot hide a problem
+# in what is committed. Turn the hooks on with: git config core.hooksPath .githooks
+# Sandbox Studio runs this hook as a check (.sandbox/sandbox.yaml, checks: hooks).
+set -euo pipefail
+export PATH="$PATH:/usr/local/go/bin"
+# In a studio slot, keep Go's caches in the slot (warm across turns, removed with it), not in the user's home.
+if [ -n "${SANDBOX_SLOT_DIR:-}" ]; then
+  export GOCACHE="$SANDBOX_SLOT_DIR/gocache" GOMODCACHE="$SANDBOX_SLOT_DIR/gomod" GOFLAGS=-mod=mod
+fi
+cd "$(git rev-parse --show-toplevel)"
+
+# gofmt from the Go that go.mod names, which is the one CI formats with, so a newer Go on this
+# machine cannot pass a file CI then fails. The toolchain line wins over the go line, as in the
+# Makefile. The host's gofmt is the fallback when that Go cannot be fetched.
+gofmt_bin=gofmt
+staged_go="$(git diff --cached --name-only --diff-filter=ACMR -- '*.go')"
+if [ -n "$staged_go" ]; then
+  GOTOOLCHAIN="$(awk '/^toolchain /{t=$2} /^go /{g=$2} END{if (t != "") print t; else {if (split(g, p, ".") == 2) g = g ".0"; print "go" g}}' go.mod)"
+  export GOTOOLCHAIN
+  if root="$(go env GOROOT 2>/dev/null)" && [ -x "$root/bin/gofmt" ]; then
+    gofmt_bin="$root/bin/gofmt"
+  fi
+fi
+
+bad=0
+while IFS= read -r -d '' f; do
+  case "$f" in
+    *.go)
+      if [ -n "$(git show ":$f" | "$gofmt_bin" -l)" ]; then
+        echo "gofmt would change $f (run: gofmt -w $f, then stage it)" >&2
+        bad=1
+      fi
+      ;;
+    *.sh | .githooks/* | .claude/hooks/*)
+      if ! git show ":$f" | bash -n 2>/dev/null; then
+        echo "$f does not parse:" >&2
+        git show ":$f" | bash -n 2>&1 | sed 's/^/  /' >&2 || true
+        bad=1
+      fi
+      ;;
+  esac
+done < <(git diff --cached --name-only -z --diff-filter=ACMR)
+
+[ "$bad" = 0 ] || echo "commit stopped; git commit --no-verify skips this hook" >&2
+exit "$bad"
