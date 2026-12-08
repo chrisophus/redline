@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode"
 )
 
 // MaxImageBytes is the largest picture kept. Pictures are copied into the
@@ -91,10 +92,20 @@ func Load(dir string) (*Set, error) {
 		bySlug[slug] = r
 		return r
 	}
+	claimed := map[string]string{}
 	for _, e := range entries {
 		slug := e.Slug
 		if slug == "" {
 			slug = Slugify(e.Route)
+			// Two different routes can slugify alike ("/" and "/index").
+			// Keep them apart so one does not overwrite the other's errors.
+			base := slug
+			for n := 2; slug != "" && claimed[slug] != "" && claimed[slug] != e.Route; n++ {
+				slug = fmt.Sprintf("%s-%d", base, n)
+			}
+			if slug != "" {
+				claimed[slug] = e.Route
+			}
 		}
 		if slug == "" {
 			continue
@@ -193,7 +204,7 @@ func Slugify(route string) string {
 	var b strings.Builder
 	dash := false
 	for _, r := range strings.ToLower(route) {
-		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
 			b.WriteRune(r)
 			dash = false
 		} else if !dash && b.Len() > 0 {

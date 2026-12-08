@@ -114,8 +114,28 @@ func TestOversizePictureIsSkippedAndSaid(t *testing.T) {
 	}
 }
 
+func TestRoutesWithAlikeSlugsStayApart(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "manifest.json", `[
+		{"route":"/é","viewport":"a","consoleErrors":["one"]},
+		{"route":"/日本","viewport":"b","consoleErrors":["two"]},
+		{"route":"/","viewport":"c"},
+		{"route":"/index","viewport":"d"}]`)
+	set, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(set.Routes) != 4 {
+		t.Fatalf("routes = %+v", set.Routes)
+	}
+	if set.Errors() != 2 {
+		t.Errorf("errors = %d, want 2", set.Errors())
+	}
+}
+
 func TestSlugify(t *testing.T) {
 	for in, want := range map[string]string{
+		"/é": "é", "/日本": "日本", "/?": "index",
 		"/settings/profile": "settings-profile", "/": "index", "": "",
 		"/a?b=1": "a-b-1", "/Users/:id/": "users-id",
 	} {
