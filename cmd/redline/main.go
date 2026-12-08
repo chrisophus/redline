@@ -62,6 +62,7 @@ type opts struct {
 	open, stop, dryRun, file, prepare, allowMissingCoverage           bool
 	noLint                                                            bool
 	noContext                                                         bool
+	screenshots                                                       string
 	stats, verify, debug, verbose, noCache                            bool
 	noSynopsis                                                        bool
 	port, ceiling, maxTokens, maxTurns, callTurns, samples            int
@@ -177,7 +178,7 @@ func (o opts) toRun(dir string) run.Options {
 	return run.Options{Dir: dir, Base: o.base, Upstream: o.upstream,
 		MigDir: o.migDir, PR: o.pr, Branch: o.branch, Commit: o.commit,
 		Range: o.revRange, Out: o.out, AllowMissingCoverage: o.allowMissingCoverage,
-		SkipLint: o.noLint, SkipContext: o.noContext,
+		SkipLint: o.noLint, SkipContext: o.noContext, Screenshots: o.screenshots,
 		// Which tree was observed decides what the harness could see, so
 		// this logs it directly. Otherwise the reader would have to infer
 		// it from a coverage number that came back missing.
@@ -313,6 +314,7 @@ func write(o opts, res *run.Result) error {
 	html, err := report.HTML(report.HTMLInput{
 		Report: &res.Report, Change: res.Change,
 		Renders: res.Renders, Evidence: res.Evidence, LineCoverage: res.LineCoverage,
+		Screenshots: res.Screenshots,
 	})
 	if err != nil {
 		return err

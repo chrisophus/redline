@@ -6,6 +6,7 @@ package report
 
 import (
 	"embed"
+	"encoding/base64"
 	"fmt"
 	"html/template"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"github.com/chrisophus/redline/internal/mutation"
 	"github.com/chrisophus/redline/internal/pane"
 	"github.com/chrisophus/redline/internal/post"
+	"github.com/chrisophus/redline/internal/screenshots"
 )
 
 //go:embed assets/report.html.tmpl
@@ -34,6 +36,9 @@ type HTMLInput struct {
 	// LineCoverage overlays which changed lines a test ran, per file, keyed by
 	// new-file line. Nil when no coverage profile was found.
 	LineCoverage map[string]map[int]bool
+	// Screenshots are the pictures the caller supplied. They are embedded in
+	// the page as data URIs, so report.html is still one file.
+	Screenshots *screenshots.Set
 }
 
 // view is the flattened shape the template consumes.
@@ -90,6 +95,8 @@ type view struct {
 	// that touches no UI gets no interface section; on one that does, the
 	// absence of captures is a gap and is said so.
 	UITouched bool
+	// Shots are the routes the caller supplied pictures or errors for.
+	Shots []shotView
 	// Nav is the sidebar: one entry per section actually rendered, in the order
 	// they appear. Built here rather than scanned out of the DOM so the page
 	// has a map before any script runs.
@@ -99,6 +106,23 @@ type view struct {
 	// Identity keys browser-local comments to this review, not to the
 	// report.html path: every run overwrites the same file.
 	Identity string
+}
+
+// shotView is one captured route as the template shows it.
+type shotView struct {
+	Name, Viewport string
+	// Before and After are data URIs, empty when there is no picture. They are
+	// template.URL because html/template drops data: from an img src otherwise.
+	Before, After  template.URL
+	ConsoleErrors  []string
+	FailedRequests []string
+}
+
+func dataURI(png []byte) template.URL {
+	if len(png) == 0 {
+		return ""
+	}
+	return template.URL("data:image/png;base64," + base64.StdEncoding.EncodeToString(png))
 }
 
 // navLink is one sidebar entry.
@@ -228,6 +252,13 @@ func buildView(in HTMLInput) view {
 				v.URL = ch.Target.PR.URL
 				v.Author = ch.Target.PR.Author
 			}
+		}
+	}
+	if in.Screenshots != nil {
+		for _, r := range in.Screenshots.Routes {
+			v.Shots = append(v.Shots, shotView{Name: r.Name(), Viewport: r.Viewport,
+				Before: dataURI(r.Before), After: dataURI(r.After),
+				ConsoleErrors: r.ConsoleErrors, FailedRequests: r.FailedRequests})
 		}
 	}
 	v.Identity = change.ReviewIdentity(rep.BaseSHA, in.Change)
@@ -398,8 +429,9 @@ func navFor(v view) []navLink {
 	if v.Overview != "" {
 		nav = append(nav, navLink{ID: "review", Label: "Review"})
 	}
-	if v.UITouched {
-		nav = append(nav, navLink{ID: "interface", Label: "What it looks like", Warn: true})
+	if v.UITouched || len(v.Shots) > 0 {
+		nav = append(nav, navLink{ID: "interface", Label: "What it looks like",
+			Count: len(v.Shots), Warn: len(v.Shots) == 0})
 	}
 	if v.Coverage.CoverageApplies() {
 		nav = append(nav, navLink{ID: "coverage", Label: "Coverage", Warn: coverageGap})

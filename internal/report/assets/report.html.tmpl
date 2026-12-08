@@ -182,6 +182,10 @@ body.drawer-open{overflow:hidden}
 .filter-note{font-size:13px;color:var(--muted);margin:8px 0}
 .filter-note button{font:inherit;font-size:13px;background:none;border:0;color:var(--accent);cursor:pointer;text-decoration:underline}
 .empty{color:var(--muted);font-style:italic}
+.shot-pair{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}
+.shot-pair figure{margin:0;flex:1 1 320px;min-width:0}
+.shot-pair img{max-width:100%;border:1px solid var(--border,#ccc)}
+.shot-pair figcaption{color:var(--muted);font-size:.85em}
 p.warn{color:var(--warn)}
 p.s,li .s{font-size:12px;color:var(--muted)}
 pre.diff span[data-line]{cursor:text;position:relative;border-left:3px solid transparent}
@@ -267,9 +271,24 @@ textarea.new{width:100%;font:inherit;font-size:13px;padding:8px;border-radius:6p
 <div class="overview"><span class="tag vd">agent</span><p>{{.Overview}}</p>{{if .Note}}<p class="note">Asked to look at: {{.Note}}</p>{{end}}</div>
 {{end}}
 
-{{if .UITouched}}
+{{if or .UITouched .Shots}}
 <h2 id="interface">What it looks like</h2>
+{{if not .Shots}}
 <div class="banner">This change touches the interface and no routes were captured. Nobody has seen what it looks like — that is a gap in this review, not a clean result.</div>
+{{end}}
+{{range .Shots}}
+<div class="shot">
+<h3><code>{{.Name}}</code>{{if .Viewport}} <span class="muted">{{.Viewport}}</span>{{end}}</h3>
+{{if or .Before .After}}
+<div class="shot-pair">
+{{if .Before}}<figure><img src="{{.Before}}" alt="{{.Name}} before the change" loading="lazy"><figcaption>before</figcaption></figure>{{end}}
+{{if .After}}<figure><img src="{{.After}}" alt="{{.Name}} after the change" loading="lazy"><figcaption>{{if .Before}}after{{else}}after the change{{end}}</figcaption></figure>{{end}}
+</div>
+{{else}}<p class="empty">No picture for this route, only the errors below.</p>{{end}}
+{{if .ConsoleErrors}}<p>Console errors:</p><ul>{{range .ConsoleErrors}}<li><code>{{.}}</code></li>{{end}}</ul>{{end}}
+{{if .FailedRequests}}<p>Failed requests:</p><ul>{{range .FailedRequests}}<li><code>{{.}}</code></li>{{end}}</ul>{{end}}
+</div>
+{{end}}
 {{end}}
 
 {{if .Coverage.CoverageApplies}}

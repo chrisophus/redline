@@ -151,6 +151,7 @@ func observeFlags(fs *flag.FlagSet, o *opts) {
 	fs.BoolVar(&o.allowMissingCoverage, "allow-missing-coverage", false, "do not fail when a configured coverage profile is missing or stale")
 	fs.BoolVar(&o.noLint, "no-lint", false, "skip lint delta, suppression, and configuration checks")
 	fs.BoolVar(&o.noContext, "no-context", false, "gather no context beyond the diff")
+	fs.StringVar(&o.screenshots, "screenshots", "", "folder of route screenshots you took, shown under What it looks like")
 }
 
 func runFlags(fs *flag.FlagSet, o *opts) {
@@ -343,6 +344,10 @@ flags:
   --no-context      gather no context beyond the diff: no providers, no
                     repository rules, no neighbouring files. For comparing a
                     review with context against one without.
+  --screenshots DIR folder of route screenshots you took: <slug>.png, or
+                    before/ and after/, plus an optional manifest.json with
+                    route, viewport, consoleErrors and failedRequests.
+                    Shown under "What it looks like" in report.html.
   --open            open the HTML report when done
   --file            print the report as a file:// path, no server
   --port N          loopback port for the report server (default 8765; the
@@ -383,6 +388,7 @@ session:
   --no-lint         with --run: skip lint delta, suppression, and
                     configuration checks
   --no-context      with --run: gather no context beyond the diff
+  --screenshots DIR with --run: route screenshots you took, shown in the report
 
 where the call goes:
   --api NAME        anthropic (default) or openai. openai is any endpoint
