@@ -1068,7 +1068,7 @@ func unbuiltPanes(changed []string, examined map[string]bool, captured bool) []f
 }
 
 // loadScreenshots reads the folder the caller named, if any, onto the result.
-// It reports whether routes were captured. A folder that cannot be read is an
+// It reports whether at least one route has a picture. A folder that cannot be read is an
 // unknown on the report and not a failed run: the rest of the review does not
 // depend on it, and the ui gap is then still said.
 func loadScreenshots(opts Options, res *Result) bool {
@@ -1101,7 +1101,12 @@ func loadScreenshots(opts Options, res *Result) bool {
 		})
 	}
 	opts.say("screenshots: %d route(s), %d console error(s) and failed request(s)", len(set.Routes), set.Errors())
-	return true
+	for _, r := range set.Routes {
+		if len(r.Before) > 0 || len(r.After) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // coverage reports how much of the change at least one pane examined.

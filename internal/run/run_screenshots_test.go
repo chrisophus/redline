@@ -82,3 +82,21 @@ func TestUnreadableScreenshotFolderIsAnUnknownNotAFailure(t *testing.T) {
 		t.Fatalf("unknowns = %+v", res.Report.Unknowns)
 	}
 }
+
+func TestScreenshotsWithNoPictureKeepTheUnbuiltUnknown(t *testing.T) {
+	shots := t.TempDir()
+	manifest := `{"routes":[{"slug":"home","route":"/","consoleErrors":["boom"]}]}`
+	if err := os.WriteFile(filepath.Join(shots, "manifest.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res := uiRepo(t).run(run.Options{Base: "main", Screenshots: shots})
+	var found bool
+	for _, u := range res.Report.Unknowns {
+		if strings.Contains(u.Reason, "not built") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("the unbuilt unknown was dropped: %+v", res.Report.Unknowns)
+	}
+}
