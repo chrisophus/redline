@@ -12,6 +12,7 @@ import (
 	"github.com/chrisophus/redline/internal/findings"
 	"github.com/chrisophus/redline/internal/mutation"
 	"github.com/chrisophus/redline/internal/pane"
+	"github.com/chrisophus/redline/internal/screenshots"
 	"github.com/chrisophus/redline/internal/target"
 )
 
@@ -1016,5 +1017,52 @@ func TestCorrelationNamesItsPriorOnTheCard(t *testing.T) {
 	// rendered as a broken link.
 	if strings.Contains(html, "e7e7e7e7") {
 		t.Error("an unresolvable reference must not render")
+	}
+}
+
+// Supplied screenshots are embedded as data URIs so report.html stays one
+// file, side by side when both sides exist, with the errors listed.
+func TestInterfaceSectionEmbedsSuppliedScreenshots(t *testing.T) {
+	uiChange := &change.Set{
+		UITouched: true,
+		Files:     []change.File{{Path: "web/src/App.tsx", Areas: []string{"ui"}}},
+	}
+	rep := &findings.Report{Coverage: findings.Coverage{ChangedFiles: 1}}
+	html, err := HTML(HTMLInput{Report: rep, Change: uiChange, Screenshots: &screenshots.Set{Routes: []screenshots.Route{
+		{Slug: "home", Route: "/", Viewport: "1280x720", Before: []byte("B"), After: []byte("A"),
+			ConsoleErrors: []string{"TypeError <x>"}},
+		{Slug: "pay", After: []byte("P"), FailedRequests: []string{"POST /pay 500"}},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`src="data:image/png;base64,Qg=="`, `src="data:image/png;base64,QQ=="`, `src="data:image/png;base64,UA=="`,
+		">before<", ">after<", ">after the change<", "1280x720", "TypeError &lt;x&gt;", "POST /pay 500",
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	if strings.Contains(html, "no routes were captured") {
+		t.Error("the gap banner shows beside captured routes")
+	}
+	if !strings.Contains(html, `data-nav="interface"`) {
+		t.Error("the sidebar has no entry for the section")
+	}
+}
+
+// A caller who supplied screenshots of a change with no UI file still gets
+// them shown: they asked for it.
+func TestInterfaceSectionShowsWithoutUIFiles(t *testing.T) {
+	rep := &findings.Report{Coverage: findings.Coverage{ChangedFiles: 1}}
+	html, err := HTML(HTMLInput{Report: rep,
+		Change:      &change.Set{Files: []change.File{{Path: "a.go", Areas: []string{"code"}}}},
+		Screenshots: &screenshots.Set{Routes: []screenshots.Route{{Slug: "home", After: []byte("A")}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(html, `id="interface"`) {
+		t.Error("no interface section")
 	}
 }

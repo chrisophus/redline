@@ -53,8 +53,11 @@ release changed.
 
 ## The page
 
-1. **Interface** - captures when the pane ships; until then, a gap banner,
-   present only when the change touches UI
+1. **Interface** - the route screenshots you pass with `--screenshots`
+   (`<slug>.png`, or `before/` and `after/` side by side, plus an optional
+   `manifest.json` of route, viewport, console errors and failed requests),
+   embedded in `report.html`. Without them, a gap banner, present only when
+   the change touches UI. Redline does not take screenshots itself.
 2. **Coverage** - the diff-coverage number, its profile, and its staleness,
    present only when the change has a file a profile could cover
 3. **Files** - the walkthrough, with finding counts per file
@@ -149,6 +152,7 @@ go build ./cmd/redline
 ./redline run --format json       # findings schema on stdout
 ./redline run --no-lint           # omit lint delta, suppressions, and config drift
 ./redline run --no-context        # no context beyond the diff, to compare against a run with it
+./redline run --screenshots shots # show route screenshots you took under "What it looks like"
 ./redline run --pr 123            # observe an open pull request
 ./redline post --pr 123           # post the session's findings as one PR review
 ./redline post --pr 123 --profile .github/redline-review.yml

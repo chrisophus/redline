@@ -930,6 +930,37 @@ func (in Input) priorsSection() string {
 		}
 		b.WriteString("\n")
 	}
+	b.WriteString(capturesSentence(in.Report))
+	return b.String()
+}
+
+// capturesSentence lists the routes the caller took screenshots of and the
+// errors they reported. The pictures are not sent: the reviewer gets the
+// routes and the errors as evidence, which is what it can use. Empty when no
+// screenshots were supplied.
+func capturesSentence(r *findings.Report) string {
+	if len(r.Captures) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("The author supplied screenshots of these routes (you cannot see the images):\n")
+	for _, c := range r.Captures {
+		b.WriteString("- " + c.Route)
+		if c.Viewport != "" {
+			b.WriteString(" at " + c.Viewport)
+		}
+		if c.Before && c.After {
+			b.WriteString(", before and after")
+		}
+		b.WriteString("\n")
+		for _, e := range c.ConsoleErrors {
+			b.WriteString("  - console error: " + e + "\n")
+		}
+		for _, e := range c.FailedRequests {
+			b.WriteString("  - failed request: " + e + "\n")
+		}
+	}
+	b.WriteString("\n")
 	return b.String()
 }
 

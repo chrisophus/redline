@@ -316,6 +316,22 @@ type Report struct {
 	// which lived. A lived mutant is a line a test runs but nothing asserts. Nil
 	// when no report was found.
 	Mutation *mutation.Result `json:"mutation,omitempty"`
+
+	// Captures lists the routes whose screenshots the caller supplied, with
+	// the console errors and failed requests it reported. The pictures are in
+	// the session and the HTML report, not here: this is the part a reviewer
+	// reads as evidence.
+	Captures []Capture `json:"captures,omitempty"`
+}
+
+// Capture is one route a caller supplied a screenshot or error list for.
+type Capture struct {
+	Route          string   `json:"route"`
+	Viewport       string   `json:"viewport,omitempty"`
+	Before         bool     `json:"before,omitempty"`
+	After          bool     `json:"after,omitempty"`
+	ConsoleErrors  []string `json:"consoleErrors,omitempty"`
+	FailedRequests []string `json:"failedRequests,omitempty"`
 }
 
 // ToolStatus is the health of one external tool the lint-delta pane ran. Status

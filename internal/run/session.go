@@ -11,6 +11,7 @@ import (
 	"github.com/chrisophus/redline/internal/feedback"
 	"github.com/chrisophus/redline/internal/findings"
 	"github.com/chrisophus/redline/internal/pane"
+	"github.com/chrisophus/redline/internal/screenshots"
 )
 
 // sessionFile is the snapshot post reads, so posting describes the run that
@@ -38,6 +39,8 @@ type session struct {
 	// it was shown has to be in the file rather than fetched again at review
 	// time, where a reply posted in between would change a frozen input.
 	PriorReview []feedback.Thread `json:"priorReview,omitempty"`
+	// Screenshots are kept in the session so a re-render keeps the pictures.
+	Screenshots *screenshots.Set `json:"screenshots,omitempty"`
 }
 
 // SaveSession writes the run so post can work from it without re-observing.
@@ -48,7 +51,7 @@ func SaveSession(dir string, res *Result) error {
 	s := session{Report: res.Report, Change: res.Change, Renders: res.Renders,
 		Evidence: res.Evidence, LineCoverage: res.LineCoverage,
 		Envelopes: res.Envelopes, ContextAbsent: res.ContextAbsent,
-		PriorReview: res.PriorReview}
+		PriorReview: res.PriorReview, Screenshots: res.Screenshots}
 	buf, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return err
@@ -70,7 +73,7 @@ func LoadSession(dir string) (*Result, error) {
 	res := &Result{Report: s.Report, Change: s.Change, Renders: s.Renders,
 		Evidence: s.Evidence, LineCoverage: s.LineCoverage,
 		Envelopes: s.Envelopes, ContextAbsent: s.ContextAbsent,
-		PriorReview: s.PriorReview}
+		PriorReview: s.PriorReview, Screenshots: s.Screenshots}
 	if res.Evidence == nil {
 		res.Evidence = map[string]pane.Artifact{}
 	}

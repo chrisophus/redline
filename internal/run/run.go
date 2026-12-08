@@ -26,6 +26,7 @@ import (
 	"github.com/chrisophus/redline/internal/pane/testdelta"
 	"github.com/chrisophus/redline/internal/precedent"
 	"github.com/chrisophus/redline/internal/provider"
+	"github.com/chrisophus/redline/internal/screenshots"
 	"github.com/chrisophus/redline/internal/target"
 )
 
@@ -55,6 +56,10 @@ type Options struct {
 	// repository rule or neighbouring file is read. It exists to review one
 	// change with context and without and compare the two.
 	SkipContext bool
+	// Screenshots is a folder of pictures the caller took of the changed
+	// routes (see internal/screenshots). Empty means none were supplied and
+	// the ui area stays an unbuilt check.
+	Screenshots string
 
 	// Progress is called with a line worth printing while the run is
 	// working. Nil keeps the library silent, which is what the tests and any
@@ -129,6 +134,10 @@ type Result struct {
 	// pure function of a saved session and a fixture carries the conversation
 	// it was reviewed against.
 	PriorReview []feedback.Thread `json:"priorReview,omitempty"`
+
+	// Screenshots is what the caller supplied, pictures included, so the HTML
+	// report can be re-rendered from the session alone. Nil when none.
+	Screenshots *screenshots.Set
 }
 
 // Run executes every applicable pane. Applicability is computed from the diff,
@@ -339,7 +348,8 @@ func Run(opts Options) (*Result, error) {
 
 	res.Report.Coverage = coverage(changed, examined)
 	res.Report.Coverage.Generated = generated
-	res.Report.Unknowns = append(res.Report.Unknowns, unbuiltPanes(changed, examined)...)
+	captured := loadScreenshots(opts, res)
+	res.Report.Unknowns = append(res.Report.Unknowns, unbuiltPanes(changed, examined, captured)...)
 	// Built here rather than after the panes because the staleness check
 	// below needs it: a review is stamped with the change it was written
 	// against, and comparing that needs the change assembled. Nothing
@@ -1029,7 +1039,10 @@ var unbuilt = []struct{ Area, Detail string }{
 // check family Redline has specified but not yet shipped. Without this a
 // reviewer cannot distinguish "the API pane found nothing" from "there is no
 // API pane", and will assume the first.
-func unbuiltPanes(changed []string, examined map[string]bool) []findings.Unknown {
+//
+// A caller who supplied screenshots has answered the ui check, so that area
+// is left out when captured is true.
+func unbuiltPanes(changed []string, examined map[string]bool, captured bool) []findings.Unknown {
 	byArea := map[string]int{}
 	for _, path := range changed {
 		if examined[path] {
@@ -1042,7 +1055,7 @@ func unbuiltPanes(changed []string, examined map[string]bool) []findings.Unknown
 	var out []findings.Unknown
 	for _, u := range unbuilt {
 		n := byArea[u.Area]
-		if n == 0 {
+		if n == 0 || (u.Area == "ui" && captured) {
 			continue
 		}
 		out = append(out, findings.Unknown{
@@ -1052,6 +1065,48 @@ func unbuiltPanes(changed []string, examined map[string]bool) []findings.Unknown
 		})
 	}
 	return out
+}
+
+// loadScreenshots reads the folder the caller named, if any, onto the result.
+// It reports whether at least one route has a picture. A folder that cannot be read is an
+// unknown on the report and not a failed run: the rest of the review does not
+// depend on it, and the ui gap is then still said.
+func loadScreenshots(opts Options, res *Result) bool {
+	if opts.Screenshots == "" {
+		return false
+	}
+	set, err := screenshots.Load(opts.Screenshots)
+	if err != nil {
+		opts.say("screenshots not used: %v", err)
+		res.Report.Unknowns = append(res.Report.Unknowns, findings.Unknown{
+			Substrate: "redline/ui",
+			Message:   "the screenshots folder could not be read, so no route was captured",
+			Reason:    err.Error(),
+		})
+		return false
+	}
+	res.Screenshots = set
+	for _, r := range set.Routes {
+		res.Report.Captures = append(res.Report.Captures, findings.Capture{
+			Route: r.Name(), Viewport: r.Viewport,
+			Before: len(r.Before) > 0, After: len(r.After) > 0,
+			ConsoleErrors: r.ConsoleErrors, FailedRequests: r.FailedRequests,
+		})
+	}
+	for _, why := range set.Skipped {
+		res.Report.Unknowns = append(res.Report.Unknowns, findings.Unknown{
+			Substrate: "redline/ui",
+			Message:   "a screenshot was left out of the report",
+			Reason:    why,
+		})
+	}
+	opts.say("screenshots: %d route(s), %d console error(s) and failed request(s)", len(set.Routes), set.Errors())
+	for _, r := range set.Routes {
+		if len(r.Before) > 0 || len(r.After) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // coverage reports how much of the change at least one pane examined.

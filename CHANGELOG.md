@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   file is sent whole, so the count can be well above the size of the raw diff.
 
 ### Added
+- **`redline run --screenshots DIR` shows route screenshots you took.** The
+  folder holds `<slug>.png`, or `before/` and `after/`, and an optional
+  `manifest.json` with route, viewport, console errors and failed requests.
+  They are embedded in `report.html` under "What it looks like", after only
+  or side by side. The reviewer gets the route list and the errors, not the
+  images. Without the flag a UI change still reports the check as not built.
 - **A change over the ceiling is reviewed with diffs held back, not refused.**
   Context is deferred, every changed file is listed with its line counts, and
   as many diffs as fit are shown: non-test files first, then files the

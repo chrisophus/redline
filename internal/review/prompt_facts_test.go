@@ -58,3 +58,21 @@ func TestTheSystemBlockClaimsNoFactItCannotKnow(t *testing.T) {
 		t.Error("the system block still tells the pass its material is complete")
 	}
 }
+
+// The reviewer is told which routes were captured and what errors came with
+// them, and nothing is said when no screenshots were supplied.
+func TestThePromptListsCapturedRoutesAndTheirErrors(t *testing.T) {
+	rep := &findings.Report{Captures: []findings.Capture{
+		{Route: "/pay", Viewport: "1280x720", Before: true, After: true,
+			ConsoleErrors: []string{"TypeError: x"}, FailedRequests: []string{"POST /api/pay 500"}},
+	}}
+	got := Input{Report: rep}.priorsSection()
+	for _, want := range []string{"/pay at 1280x720, before and after", "console error: TypeError: x", "failed request: POST /api/pay 500", "cannot see the images"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("prompt lacks %q:\n%s", want, got)
+		}
+	}
+	if got := (Input{Report: &findings.Report{}}).priorsSection(); strings.Contains(got, "screenshots") {
+		t.Errorf("a report with no captures mentions screenshots:\n%s", got)
+	}
+}
