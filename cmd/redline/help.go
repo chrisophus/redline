@@ -183,6 +183,7 @@ func reviewFlags(fs *flag.FlagSet, o *opts) {
 	fs.StringVar(&o.synopsisAPI, "synopsis-api", "", "wire for the describing call, when it should differ from --api")
 	fs.StringVar(&o.synopsisBaseURL, "synopsis-base-url", "", "endpoint for the describing call, when it should differ from --base-url")
 	fs.StringVar(&o.synopsisEffort, "synopsis-effort", "", "effort for the describing call, when it should differ from --effort")
+	fs.Float64Var(&o.synopsisMaxCost, "synopsis-max-cost", 0, "most the describing call may spend, in USD (default: one request at its largest)")
 	fs.StringVar(&o.since, "since", "", "the commit the previous review of this change ran against; the walkthrough then comes with a paragraph on what is new")
 	fs.StringVar(&o.mode, "mode", "", "oneshot or explore")
 	fs.IntVar(&o.maxTurns, "max-turns", 0, "with --mode explore: turn limit")
@@ -446,6 +447,12 @@ model:
   --synopsis-effort LEVEL
                     effort for the describing call, when it should differ
                     from --effort
+  --synopsis-max-cost USD
+                    most the describing call may spend across all its turns.
+                    By default it gets one request at its largest, which a
+                    call that reads files runs out of on a wire with no
+                    cache. Raising it never moves the call and is still
+                    counted against --max-cost.
   --since COMMIT    the commit the previous review of this change ran
                     against. The describing call is told which files have
                     moved since then and writes one paragraph on what is

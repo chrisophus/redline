@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   file is sent whole, so the count can be well above the size of the raw diff.
 
 ### Added
+- **`--synopsis-max-cost USD` gives the describing call a bigger budget.** By
+  default it could spend one request at its largest, so a cheap model that
+  read files over several turns on a wire with no cache ran out after a few
+  turns and wrote no overview. The flag raises that ceiling and never
+  lowers it, and the total still counts against `--max-cost`.
 - **`redline run --screenshots DIR` shows route screenshots you took.** The
   folder holds `<slug>.png`, or `before/` and `after/`, and an optional
   `manifest.json` with route, viewport, console errors and failed requests.

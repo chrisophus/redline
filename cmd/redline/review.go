@@ -735,10 +735,11 @@ func (o opts) sinceLastReview(res *run.Result) (string, []string, error) {
 // Anthropic wire is left to the SDK's own credential chain.
 func (o opts) describingEndpoint(ropts review.Options) review.Endpoint {
 	e := review.Endpoint{
-		API:     o.synopsisAPI,
-		Model:   o.synopsisModel,
-		BaseURL: o.synopsisBaseURL,
-		Effort:  o.synopsisEffort,
+		API:        o.synopsisAPI,
+		Model:      o.synopsisModel,
+		BaseURL:    o.synopsisBaseURL,
+		Effort:     o.synopsisEffort,
+		MaxCostUSD: o.synopsisMaxCost,
 	}
 	if e.API == review.APIOpenAI && ropts.API != review.APIOpenAI {
 		e.APIKey = os.Getenv("OPENAI_API_KEY")

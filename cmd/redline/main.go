@@ -56,6 +56,7 @@ type opts struct {
 	model, effort, mode, api, baseURL, apiUser                        string
 	scoutModel, scoutEffort                                           string
 	synopsisModel, synopsisAPI, synopsisBaseURL, synopsisEffort       string
+	synopsisMaxCost                                                   float64
 	since                                                             string
 	replyID, replyText                                                string
 	recap                                                             bool
