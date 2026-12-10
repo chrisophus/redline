@@ -7,11 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-- **The over-ceiling refusal says what the diff is made of.** It now gives the
-  token count of the diff section, how many files and test files it covers,
-  how many were sent whole, and how many test files were held back. A small
-  file is sent whole, so the count can be well above the size of the raw diff.
+## [0.24.1] - 2026-12-10
 
 ### Added
 - **`--synopsis-max-cost USD` gives the describing call a bigger budget.** By
@@ -19,6 +15,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   read files over several turns on a wire with no cache ran out after a few
   turns and wrote no overview. The flag raises that ceiling and never
   lowers it, and the total still counts against `--max-cost`.
+
+## [0.24.0] - 2026-12-09
+
+### Changed
+- **The over-ceiling refusal says what the diff is made of.** It now gives the
+  token count of the diff section, how many files and test files it covers,
+  how many were sent whole, and how many test files were held back. A small
+  file is sent whole, so the count can be well above the size of the raw diff.
+
+### Added
 - **`redline run --screenshots DIR` shows route screenshots you took.** The
   folder holds `<slug>.png`, or `before/` and `after/`, and an optional
   `manifest.json` with route, viewport, console errors and failed requests.
