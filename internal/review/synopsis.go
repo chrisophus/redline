@@ -95,7 +95,8 @@ func (r *Result) synopsisRequest(opts Options, in Input) *Result {
 		toolsTokens(out.describes(), out.recaps(), out.pulls(), out.looks()) -
 		toolsTokens(r.describes(), r.recaps(), r.pulls(), r.looks())
 	out.CostUSD, out.CostKnown = EstimateCost(opts.Model, out.InputEstimate, ExpectedSynopsisTokens)
-	out.CostCeilingUSD, _ = CeilingCost(opts.Model, out.InputEstimate, opts.MaxTokens)
+	worst, _ := CeilingCost(opts.Model, out.InputEstimate, opts.MaxTokens)
+	out.CostCeilingUSD = opts.describingCeiling(worst)
 	return out
 }
 
@@ -111,7 +112,20 @@ func synopsisCeilingCost(opts Options, in Input, res *Result) float64 {
 	if !ok {
 		return 0
 	}
-	return cost
+	return opts.describingCeiling(cost)
+}
+
+// describingCeiling is the most the describing pass may spend. worst is one
+// request at its largest, which is all the pass gets by default. A describing
+// call that reads files over several turns pays its whole prompt again each
+// turn on a wire with no cache, so one request is too small a budget for it.
+// Describing.MaxCostUSD raises the ceiling and never lowers it below worst,
+// because the call has to be able to send its first request.
+func (o Options) describingCeiling(worst float64) float64 {
+	if b := o.Describing.MaxCostUSD; b > worst {
+		return b
+	}
+	return worst
 }
 
 // describe runs the stage and returns the walkthrough it wrote.

@@ -182,6 +182,10 @@ type Endpoint struct {
 	APIKey  string
 	APIUser string
 	Effort  string
+	// MaxCostUSD is how much the describing pass may spend. Zero keeps the
+	// default, the worst case of one request. It only raises the ceiling and
+	// never moves the call, so it is not part of set().
+	MaxCostUSD float64
 }
 
 // set reports whether this endpoint asks for anything at all. The credential
