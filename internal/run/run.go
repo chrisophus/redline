@@ -2,6 +2,7 @@
 package run
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -44,8 +45,11 @@ type Options struct {
 	PR     string
 	Branch string
 	Commit string
-	Range  string
-	Out    string // evidence directory; excluded from the change like .redline/
+	// PRSnapshot is a file from `redline snapshot`. With PR it replaces every
+	// call to gh and every fetch (see target.Snapshot).
+	PRSnapshot string
+	Range      string
+	Out        string // evidence directory; excluded from the change like .redline/
 
 	// AllowMissingCoverage skips the fail-fast check for configured coverage
 	// harness profiles. Other configured profiles (mutation, etc.) still apply.
@@ -148,7 +152,7 @@ func Run(opts Options) (*Result, error) {
 	tgt, err := target.Resolve(target.Options{
 		Dir: opts.Dir, PR: opts.PR, Branch: opts.Branch,
 		Commit: opts.Commit, Range: opts.Range, Base: opts.Base,
-		Warn: opts.Progress,
+		Snapshot: opts.PRSnapshot, Warn: opts.Progress,
 	})
 	if err != nil {
 		return nil, err
@@ -1227,6 +1231,26 @@ func dropReviewUnknowns(us []findings.Unknown) []findings.Unknown {
 // be able to tell it happened.
 func priorReview(rep *findings.Report, tgt *target.Target, absent []string) ([]feedback.Thread, []string) {
 	if tgt == nil || tgt.Kind != target.KindPR || tgt.PR == nil {
+		return nil, absent
+	}
+	if tgt.PR.FromSnapshot {
+		// Nothing here may call gh. A snapshot without threads is an absence the
+		// reader is told about, like a read that failed.
+		var err error
+		if len(tgt.PR.Threads) == 0 {
+			err = errors.New("the snapshot carries no review threads")
+		} else if threads, perr := feedback.Parse(tgt.PR.Threads); perr == nil {
+			return threads, absent
+		} else {
+			err = fmt.Errorf("the snapshot's review threads: %w", perr)
+		}
+		absent = append(absent, fmt.Sprintf("prior review (context): %v", err))
+		rep.Unknowns = append(rep.Unknowns, findings.Unknown{
+			Substrate: "redline/context",
+			Message: "what this pull request already heard could not be read, so the review " +
+				"may repeat a finding its author has already answered",
+			Reason: err.Error(),
+		})
 		return nil, absent
 	}
 	owner, name, err := tgt.PR.OwnerRepo()

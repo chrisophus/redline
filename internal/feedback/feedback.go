@@ -111,6 +111,16 @@ func Resolve(owner, repo string, number int) ([]Thread, error) {
 	if owner == "" || repo == "" || number <= 0 {
 		return nil, nil
 	}
+	out, err := Fetch(owner, repo, number)
+	if err != nil {
+		return nil, err
+	}
+	return Parse(out)
+}
+
+// Fetch is the raw reply to the review-threads query, which Parse reads. A
+// snapshot keeps it so a machine without gh can parse it later.
+func Fetch(owner, repo string, number int) ([]byte, error) {
 	if _, err := exec.LookPath("gh"); err != nil {
 		return nil, fmt.Errorf("reading a pull request's own threads needs the gh CLI on PATH: %w", err)
 	}
@@ -129,7 +139,7 @@ func Resolve(owner, repo string, number int) ([]Thread, error) {
 		}
 		return nil, fmt.Errorf("gh api graphql (review threads): %w", err)
 	}
-	return Parse(out)
+	return out, nil
 }
 
 // maxThreads bounds one page of the query. A pull request with more review

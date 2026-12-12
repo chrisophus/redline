@@ -52,7 +52,7 @@ func main() {
 
 type opts struct {
 	base, upstream, migDir, format, out, pr, branch, commit, revRange string
-	reportURL, profile, olderThan                                     string
+	reportURL, profile, olderThan, prSnapshot                         string
 	model, effort, mode, api, baseURL, apiUser                        string
 	scoutModel, scoutEffort                                           string
 	synopsisModel, synopsisAPI, synopsisBaseURL, synopsisEffort       string
@@ -172,12 +172,12 @@ func cmdServe(o opts) error {
 // target is the subject the flags name, independent of any repository.
 func (o opts) target() target.Options {
 	return target.Options{PR: o.pr, Branch: o.branch, Commit: o.commit,
-		Range: o.revRange, Base: o.base}
+		Range: o.revRange, Base: o.base, Snapshot: o.prSnapshot}
 }
 
 func (o opts) toRun(dir string) run.Options {
 	return run.Options{Dir: dir, Base: o.base, Upstream: o.upstream,
-		MigDir: o.migDir, PR: o.pr, Branch: o.branch, Commit: o.commit,
+		MigDir: o.migDir, PR: o.pr, PRSnapshot: o.prSnapshot, Branch: o.branch, Commit: o.commit,
 		Range: o.revRange, Out: o.out, AllowMissingCoverage: o.allowMissingCoverage,
 		SkipLint: o.noLint, SkipContext: o.noContext, Screenshots: o.screenshots,
 		// Which tree was observed decides what the harness could see, so
