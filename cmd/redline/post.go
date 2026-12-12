@@ -358,7 +358,7 @@ func prPath(owner, repo string, num int, sub string) string {
 }
 
 // postRepo is the repository to post to. Over HTTP it is --repo, else the
-// origin remote, else the pull request URL the session recorded. With gh it is
+// pull request URL the session recorded, else the origin remote. With gh it is
 // the session's pull request URL, as it always was.
 func postRepo(o opts, tgt *target.Target) (owner, repo string, err error) {
 	if !ghapi.Enabled() {
@@ -367,13 +367,12 @@ func postRepo(o opts, tgt *target.Target) (owner, repo string, err error) {
 	if o.repo != "" {
 		return ghapi.ParseRepo(o.repo)
 	}
-	if owner, repo, err = ghapi.RepoFromOrigin("."); err == nil {
-		return owner, repo, nil
-	}
+	// The recorded URL names the repository the review was made against. The
+	// origin remote may be a fork, so it is only the fallback.
 	if owner, repo, urlErr := tgt.PR.OwnerRepo(); urlErr == nil {
 		return owner, repo, nil
 	}
-	return "", "", err
+	return ghapi.RepoFromOrigin(".")
 }
 
 // ghReviewComment and ghReviewRequest mirror the GitHub "create a review" API.

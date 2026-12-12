@@ -26,8 +26,8 @@ The requests are REST only, and only these, all under `repos/<owner>/<repo>/`:
 - `POST pulls/<n>/reviews` with event `COMMENT`
 
 `--pr` takes a number in this mode. The repository is `--repo OWNER/NAME`, else
-the `origin` remote read with `git`, else the pull request URL the session
-recorded. A response that is not 2xx is an error showing the status and the
+the pull request URL the session recorded, else the `origin` remote read with
+`git`. A response that is not 2xx is an error showing the status and the
 first 300 bytes of the body.
 
 `feedback` and `dispositions` still need `gh`.

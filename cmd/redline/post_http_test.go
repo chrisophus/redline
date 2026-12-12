@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/chrisophus/redline/internal/ghapi"
+	"github.com/chrisophus/redline/internal/target"
 )
 
 const httpTestToken = "s3cret-token-value"
@@ -186,5 +187,20 @@ func TestParseRepoReadsRemoteForms(t *testing.T) {
 	}
 	if _, _, err := ghapi.ParseRepo("nope"); err == nil {
 		t.Error("a bare word names no repository")
+	}
+}
+
+// The pull request URL the session recorded wins over the origin remote, which
+// can be a fork. Origin is used only when the session has no usable URL.
+func TestPostRepoPrefersSessionURL(t *testing.T) {
+	t.Setenv(ghapi.APIEnv, "http://127.0.0.1:1/github")
+	tgt := &target.Target{PR: &target.PullRequest{Number: 7, URL: "https://github.com/up/stream/pull/7"}}
+	owner, repo, err := postRepo(opts{}, tgt)
+	if err != nil || owner != "up" || repo != "stream" {
+		t.Fatalf("got %q/%q, %v; want up/stream", owner, repo, err)
+	}
+	owner, repo, err = postRepo(opts{repo: "o/r"}, tgt)
+	if err != nil || owner != "o" || repo != "r" {
+		t.Fatalf("--repo: got %q/%q, %v; want o/r", owner, repo, err)
 	}
 }
