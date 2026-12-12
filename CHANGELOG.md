@@ -11,8 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A posted review no longer carries an HTML comment the model wrote.**
   Redline trusts its own hidden markers in what it posted, and a finding that
   contained `<!-- redline:... -->` would have been read as one. `<!--` in model
-  text is now posted as `&lt;!--`, except inside code, and markers are read
-  only when they start with `<!-- `.
+  text is now posted as `&lt;!--`, code included, and markers are read
+  only when they start with `<!-- `. A suggestion that holds `<!--` is not
+  posted.
 
 ## [0.24.1] - 2026-12-10
 

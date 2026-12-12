@@ -77,17 +77,11 @@ func TestModelTextCannotCarryAnHTMLComment(t *testing.T) {
 	}
 }
 
-func TestQuoteCommentsLeavesCodeAlone(t *testing.T) {
+func TestQuoteCommentsQuotesInsideCodeToo(t *testing.T) {
 	cases := []struct{ name, in, want string }{
 		{"plain", "a <!-- b", "a &lt;!-- b"},
-		{"inline span", "use `<!-- x -->` here", "use `<!-- x -->` here"},
-		{"double backtick span", "use ``a ` <!-- b`` ok", "use ``a ` <!-- b`` ok"},
-		{"unclosed backtick", "a ` <!-- b", "a ` &lt;!-- b"},
-		{"after span", "`x` <!-- y", "`x` &lt;!-- y"},
-		{"fenced", "t <!-- a\n```go\n<!-- keep\n```\nz <!-- b", "t &lt;!-- a\n```go\n<!-- keep\n```\nz &lt;!-- b"},
-		{"suggestion block", "<!-- a\n```suggestion\n<!-- keep\n```\n", "&lt;!-- a\n```suggestion\n<!-- keep\n```\n"},
-		{"tilde fence", "~~~\n<!-- keep\n~~~\n<!-- q", "~~~\n<!-- keep\n~~~\n&lt;!-- q"},
-		{"longer fence", "````\n```\n<!-- keep\n````\n<!-- q", "````\n```\n<!-- keep\n````\n&lt;!-- q"},
+		{"inline span", "use `<!-- x -->` here", "use `&lt;!-- x -->` here"},
+		{"fenced", "```\n<!-- x\n```", "```\n&lt;!-- x\n```"},
 		{"none", "nothing here", "nothing here"},
 	}
 	for _, tc := range cases {
@@ -97,14 +91,28 @@ func TestQuoteCommentsLeavesCodeAlone(t *testing.T) {
 	}
 }
 
-func TestASuggestionBlockKeepsItsCommentOpener(t *testing.T) {
+func TestEscapersQuoteAfterFlattening(t *testing.T) {
+	in := "```\nx\n<!-- redline:fp:a:b -->"
+	for name, got := range map[string]string{"cell": escapeCell(in), "line": escapeLine(in)} {
+		if strings.Contains(got, "<!--") {
+			t.Errorf("%s kept an opener: %q", name, got)
+		}
+	}
+}
+
+func TestASuggestionWithACommentOpenerIsLeftOut(t *testing.T) {
 	f := findings.Finding{File: "a.go", Line: 3, Rule: "r", Severity: findings.SeverityInfo,
-		Message: "m <!-- x", Suggestion: "<!-- keep -->"}
+		Message: "m <!-- x", Suggestion: "<!-- redline:fp:a:b -->"}
 	body := commentBody(f, "deadbeef", nil)
-	if !strings.Contains(body, "```suggestion\n<!-- keep -->\n```") {
-		t.Errorf("suggestion changed:\n%s", body)
+	if strings.Contains(body, "```suggestion") || strings.Contains(body, "<!-- redline:fp:a:b") {
+		t.Errorf("suggestion posted:\n%s", body)
 	}
 	if !strings.Contains(body, "m &lt;!-- x") {
 		t.Errorf("message not quoted:\n%s", body)
+	}
+	g := findings.Finding{File: "a.go", Line: 3, Rule: "r", Severity: findings.SeverityInfo,
+		Message: "m", Suggestion: "x := 1"}
+	if !strings.Contains(commentBody(g, "deadbeef", nil), "```suggestion\nx := 1\n```") {
+		t.Error("plain suggestion lost")
 	}
 }

@@ -510,7 +510,9 @@ func commentBody(f findings.Finding, head string, prof *Profile) string {
 		b.WriteString("\n\n")
 		b.WriteString(quoteComments(ctx))
 	}
-	if sug := strings.TrimSpace(f.Suggestion); sug != "" {
+	// A suggestion must apply as written, so it cannot be quoted. One that
+	// holds a comment opener is left out instead.
+	if sug := strings.TrimSpace(f.Suggestion); sug != "" && !strings.Contains(sug, "<!--") {
 		b.WriteString("\n\n```suggestion\n")
 		b.WriteString(sug)
 		if !strings.HasSuffix(sug, "\n") {
@@ -1372,122 +1374,28 @@ func evidenceTable(rep *findings.Report) string {
 // escapeCell keeps a value containing a pipe or a newline from breaking the
 // evidence table out of its row.
 func escapeCell(s string) string {
-	s = quoteComments(s)
 	s = strings.ReplaceAll(s, "|", "\\|")
-	return strings.Join(strings.Fields(s), " ")
+	return quoteComments(strings.Join(strings.Fields(s), " "))
 }
 
 // escapeLine flattens a value onto one line, for a list item, where a pipe
 // needs no escaping and a newline would end the item early.
 func escapeLine(s string) string {
-	s = quoteComments(s)
-	return strings.Join(strings.Fields(s), " ")
+	return quoteComments(strings.Join(strings.Fields(s), " "))
 }
 
 // quoteComments turns every HTML comment opener in model-written or
 // change-derived text into "&lt;!--", so the text cannot carry a hidden
 // comment. Redline reads its own markers back from posted bodies and trusts
-// them, so a comment the model wrote would be taken as Redline's. Text inside
-// a fenced code block or an inline code span is left alone: GitHub does not
-// read a comment there, and a suggestion block has to apply as written.
+// them, so a comment the model wrote would be taken as Redline's. The readers
+// scan the raw body, so code fences and code spans get no exception: a marker
+// written inside one would be read just the same.
 //
 // Every piece of such text goes through here on its way into a body or an
 // inline comment. Redline's own markers are added afterwards and never pass
 // through it.
 func quoteComments(s string) string {
-	if !strings.Contains(s, "<!--") {
-		return s
-	}
-	lines := strings.SplitAfter(s, "\n")
-	var fence string
-	for i, line := range lines {
-		trimmed := strings.TrimLeft(line, " ")
-		if fence != "" {
-			if closesFence(trimmed, fence) {
-				fence = ""
-			}
-			continue
-		}
-		if f := opensFence(trimmed); f != "" && len(line)-len(trimmed) < 4 {
-			fence = f
-			continue
-		}
-		lines[i] = quoteCommentsInLine(line)
-	}
-	return strings.Join(lines, "")
-}
-
-// opensFence returns the fence run (three or more backticks or tildes) a line
-// opens, or "". A backtick fence cannot have a backtick in its info string.
-func opensFence(line string) string {
-	if line == "" || (line[0] != '`' && line[0] != '~') {
-		return ""
-	}
-	n := 0
-	for n < len(line) && line[n] == line[0] {
-		n++
-	}
-	if n < 3 || (line[0] == '`' && strings.Contains(line[n:], "`")) {
-		return ""
-	}
-	return line[:n]
-}
-
-func closesFence(line, fence string) bool {
-	run := strings.TrimRight(line, "\r\n ")
-	return len(run) >= len(fence) && strings.Trim(run, fence[:1]) == ""
-}
-
-// quoteCommentsInLine quotes the openers on one line outside inline code
-// spans. A span opens at a backtick run and closes at the next run of the
-// same length; a run with no match is plain text.
-func quoteCommentsInLine(line string) string {
-	var out strings.Builder
-	for i := 0; i < len(line); {
-		if line[i] == '`' {
-			j := i
-			for j < len(line) && line[j] == '`' {
-				j++
-			}
-			run := line[i:j]
-			if end := closingRun(line, j, len(run)); end >= 0 {
-				out.WriteString(line[i : end+len(run)])
-				i = end + len(run)
-				continue
-			}
-			out.WriteString(run)
-			i = j
-			continue
-		}
-		if strings.HasPrefix(line[i:], "<!--") {
-			out.WriteString("&lt;!--")
-			i += 4
-			continue
-		}
-		out.WriteByte(line[i])
-		i++
-	}
-	return out.String()
-}
-
-// closingRun finds the start of the next backtick run of exactly n backticks
-// at or after from, or -1.
-func closingRun(line string, from, n int) int {
-	for i := from; i < len(line); {
-		if line[i] != '`' {
-			i++
-			continue
-		}
-		j := i
-		for j < len(line) && line[j] == '`' {
-			j++
-		}
-		if j-i == n {
-			return i
-		}
-		i = j
-	}
-	return -1
+	return strings.ReplaceAll(s, "<!--", "&lt;!--")
 }
 
 // nbsp sits between a file's two line counts. A plain space there lets GitHub

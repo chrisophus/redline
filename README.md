@@ -936,9 +936,9 @@ the full report (e.g. a CI artifact) from the review body.
 Text the model wrote cannot carry a hidden comment. Redline keeps its own
 bookkeeping in HTML comments and trusts them when it reads its posted reviews
 back, so every finding message, summary, per-file note, walkthrough and reply
-has `<!--` written as `&lt;!--` before it is posted. Inside a fenced code block
-or an inline code span the text is left as written, which keeps a suggestion
-block applying cleanly. The markers Redline reads are only those that start
+has `<!--` written as `&lt;!--` before it is posted. That includes text
+inside code fences and code spans, since the readers scan the raw body. A
+suggestion that holds `<!--` is left out of the comment. The markers Redline reads are only those that start
 with `<!-- `.
 
 Comments you sent an agent from the report page, and its replies, are posted
