@@ -224,6 +224,7 @@ func postFlags(fs *flag.FlagSet, o *opts) {
 	fs.StringVar(&o.reportURL, "report-url", "", "link to the full report in the review body (e.g. a CI artifact URL)")
 	fs.StringVar(&o.profile, "profile", "", "YAML profile for merge-gate pass/fail markers")
 	fs.BoolVar(&o.dryRun, "dry-run", false, "print the review payload as JSON instead of posting")
+	fs.StringVar(&o.repo, "repo", "", "OWNER/NAME to post to when REDLINE_GITHUB_API is set (default: the origin remote)")
 	fs.BoolVar(&o.recap, "recap", false, "refuse to post without the recap of what changed since the previous review")
 	fs.StringVar(&o.since, "since", "", "the previous review's commit, when neither the session nor that review's marker names it")
 }
@@ -759,6 +760,11 @@ flags:
                     review stored it and no marker on the pull request
                     names it
   --dry-run         print the review payload instead of posting
+  --repo OWNER/NAME the repository to post to, when REDLINE_GITHUB_API is
+                    set (default: the origin remote)
+
+Without gh: with REDLINE_GITHUB_API set, post makes its requests over HTTP and
+never runs gh. See docs/post.md.
 `
 
 const postmortemHelp = `redline postmortem — read back what the last review did

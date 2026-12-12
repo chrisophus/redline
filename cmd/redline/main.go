@@ -172,7 +172,7 @@ func cmdServe(o opts) error {
 // target is the subject the flags name, independent of any repository.
 func (o opts) target() target.Options {
 	return target.Options{PR: o.pr, Branch: o.branch, Commit: o.commit,
-		Range: o.revRange, Base: o.base, Snapshot: o.prSnapshot}
+		Range: o.revRange, Base: o.base, Snapshot: o.prSnapshot, Repo: o.repo}
 }
 
 func (o opts) toRun(dir string) run.Options {

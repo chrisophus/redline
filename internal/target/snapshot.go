@@ -92,7 +92,7 @@ func resolveSnapshotPR(repo *gitx.Repo, opts Options) (*Target, error) {
 // base is GitHub's own answer from the compare API, the commit its diff of the
 // pull request starts from.
 func CaptureSnapshot(dir, ref string, threads func(owner, repo string, number int) ([]byte, error)) (*Snapshot, error) {
-	pr, err := fetchPR(dir, ref)
+	pr, err := fetchPR(dir, ref, "")
 	if err != nil {
 		return nil, err
 	}

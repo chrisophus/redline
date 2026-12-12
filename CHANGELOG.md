@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`redline post` can reach GitHub over plain HTTP.** With
+  `REDLINE_GITHUB_API` set, it makes its requests with a bearer token from
+  `REDLINE_GITHUB_TOKEN` and never runs `gh`, for a sandbox that reaches
+  GitHub through a proxy. It needs `REDLINE_GH_LOGIN` too, and takes
+  `--repo OWNER/NAME` (default: the origin remote). See `docs/post.md`.
+
 ## [0.24.1] - 2026-12-10
 
 ### Added
