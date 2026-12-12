@@ -238,7 +238,7 @@ func AttestedVerdict(bodies []string, markerName, head string) string {
 		return ""
 	}
 	var last string
-	prefix := markerName
+	prefix := "<!-- " + markerName
 	for _, body := range bodies {
 		for _, line := range strings.Split(body, "\n") {
 			if !strings.Contains(line, prefix) {

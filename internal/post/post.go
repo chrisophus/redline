@@ -74,13 +74,16 @@ const qMarkerPrefix = "redline:q:"
 const reviewMarkerPrefix = "redline:review:"
 
 var (
+	// Each starts at the "<!-- " that marker writes, so text that merely
+	// mentions a marker name, such as a quoted one, is not read as a marker.
+	//
 	// Two hex runs separated by a colon: the head SHA, then the encoded
 	// fingerprint. A marker written before the SHA was part of the key has only
 	// one run and deliberately does not match, so those findings post once more
 	// against the current head rather than being read as posted for it.
-	fpMarkerRe     = regexp.MustCompile(regexp.QuoteMeta(fpMarkerPrefix) + `([0-9a-fA-F]+):([0-9a-fA-F]+)`)
-	reviewMarkerRe = regexp.MustCompile(regexp.QuoteMeta(reviewMarkerPrefix) + `([0-9a-fA-F]+)`)
-	qMarkerRe      = regexp.MustCompile(regexp.QuoteMeta(qMarkerPrefix) + `([0-9a-fA-F]+)`)
+	fpMarkerRe     = regexp.MustCompile(`<!-- ` + regexp.QuoteMeta(fpMarkerPrefix) + `([0-9a-fA-F]+):([0-9a-fA-F]+)`)
+	reviewMarkerRe = regexp.MustCompile(`<!-- ` + regexp.QuoteMeta(reviewMarkerPrefix) + `([0-9a-fA-F]+)`)
+	qMarkerRe      = regexp.MustCompile(`<!-- ` + regexp.QuoteMeta(qMarkerPrefix) + `([0-9a-fA-F]+)`)
 )
 
 // Comment is one line-anchored review comment. Body already carries the
@@ -502,12 +505,14 @@ func commentBody(f findings.Finding, head string, prof *Profile) string {
 		b.WriteString(m)
 		b.WriteByte('\n')
 	}
-	fmt.Fprintf(&b, "**%s** — %s", findingLabel(f), f.Message)
+	fmt.Fprintf(&b, "**%s** — %s", findingLabel(f), quoteComments(f.Message))
 	if ctx := strings.TrimSpace(f.Context); ctx != "" {
 		b.WriteString("\n\n")
-		b.WriteString(ctx)
+		b.WriteString(quoteComments(ctx))
 	}
-	if sug := strings.TrimSpace(f.Suggestion); sug != "" {
+	// A suggestion must apply as written, so it cannot be quoted. One that
+	// holds a comment opener is left out instead.
+	if sug := strings.TrimSpace(f.Suggestion); sug != "" && !strings.Contains(sug, "<!--") {
 		b.WriteString("\n\n```suggestion\n")
 		b.WriteString(sug)
 		if !strings.HasSuffix(sug, "\n") {
@@ -767,7 +772,7 @@ func buildBodyWalkthrough(p Payload) string {
 	files := p.files
 	title := "Walkthrough"
 	if p.recap != "" {
-		recap := p.recap
+		recap := quoteComments(p.recap)
 		if len(recap) > maxNarrative {
 			recap = cutRunes(recap, maxNarrative) + "\n\n_(truncated; the full walkthrough is on the report)_"
 		}
@@ -782,7 +787,7 @@ func buildBodyWalkthrough(p Payload) string {
 			title = fmt.Sprintf("Files changed since `%s`", shortSHA12(p.recapSince))
 		}
 	} else if p.rep != nil && p.rep.Agent != nil {
-		if ov := strings.TrimSpace(p.rep.Agent.Overview); ov != "" {
+		if ov := quoteComments(strings.TrimSpace(p.rep.Agent.Overview)); ov != "" {
 			if len(ov) > maxNarrative {
 				ov = cutRunes(ov, maxNarrative) + "\n\n_(truncated; the full overview is on the report)_"
 			}
@@ -1210,7 +1215,7 @@ func bodyFindingLine(f findings.Finding, head string, prof *Profile) string {
 	if m := findingAttestMarker(prof, f); m != "" {
 		fmt.Fprintf(&b, "%s\n", m)
 	}
-	fmt.Fprintf(&b, "- **%s** — %s", findingLabel(f), f.Message)
+	fmt.Fprintf(&b, "- **%s** — %s", findingLabel(f), quoteComments(f.Message))
 	if loc := bodyLocation(f); loc != "" {
 		fmt.Fprintf(&b, " _(%s)_", loc)
 	}
@@ -1239,7 +1244,7 @@ func overviewSection(rep *findings.Report) string {
 	if rep == nil || rep.Agent == nil {
 		return ""
 	}
-	overview := strings.TrimSpace(rep.Agent.Overview)
+	overview := quoteComments(strings.TrimSpace(rep.Agent.Overview))
 	if overview == "" {
 		return ""
 	}
@@ -1370,13 +1375,27 @@ func evidenceTable(rep *findings.Report) string {
 // evidence table out of its row.
 func escapeCell(s string) string {
 	s = strings.ReplaceAll(s, "|", "\\|")
-	return strings.Join(strings.Fields(s), " ")
+	return quoteComments(strings.Join(strings.Fields(s), " "))
 }
 
 // escapeLine flattens a value onto one line, for a list item, where a pipe
 // needs no escaping and a newline would end the item early.
 func escapeLine(s string) string {
-	return strings.Join(strings.Fields(s), " ")
+	return quoteComments(strings.Join(strings.Fields(s), " "))
+}
+
+// quoteComments turns every HTML comment opener in model-written or
+// change-derived text into "&lt;!--", so the text cannot carry a hidden
+// comment. Redline reads its own markers back from posted bodies and trusts
+// them, so a comment the model wrote would be taken as Redline's. The readers
+// scan the raw body, so code fences and code spans get no exception: a marker
+// written inside one would be read just the same.
+//
+// Every piece of such text goes through here on its way into a body or an
+// inline comment. Redline's own markers are added afterwards and never pass
+// through it.
+func quoteComments(s string) string {
+	return strings.ReplaceAll(s, "<!--", "&lt;!--")
 }
 
 // nbsp sits between a file's two line counts. A plain space there lets GitHub
