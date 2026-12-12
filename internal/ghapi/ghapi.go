@@ -193,8 +193,9 @@ func (h *httpClient) PostJSON(path string, body []byte) (string, error) {
 		return msg, fmt.Errorf("github api POST %s: %s", path, msg)
 	}
 	if status/100 != 2 {
-		detail := h.failure(status, out)
-		return detail, fmt.Errorf("github api POST %s: %s", path, detail)
+		// The caller matches on the whole body, so only the error is cut short.
+		full := h.scrubString(fmt.Sprintf("HTTP %d: %s", status, strings.TrimSpace(string(out))))
+		return full, fmt.Errorf("github api POST %s: %s", path, h.failure(status, out))
 	}
 	return "", nil
 }
@@ -233,17 +234,23 @@ func (h *httpClient) do(method, path string, body []byte) ([]byte, int, error) {
 
 // failure is the status and the start of the body.
 func (h *httpClient) failure(status int, body []byte) string {
-	if len(body) > errBytes {
-		body = body[:errBytes]
+	// Scrub the whole body first: cutting first could split the token in two.
+	s := h.scrubString(strings.TrimSpace(string(body)))
+	if len(s) > errBytes {
+		s = s[:errBytes]
 	}
-	return h.scrub(fmt.Sprintf("HTTP %d: %s", status, strings.TrimSpace(string(body)))).Error()
+	return fmt.Sprintf("HTTP %d: %s", status, s)
 }
 
-func (h *httpClient) scrub(s string) error {
+func (h *httpClient) scrubString(s string) string {
 	if h.token != "" {
 		s = strings.ReplaceAll(s, h.token, "***")
 	}
-	return errors.New(s)
+	return s
+}
+
+func (h *httpClient) scrub(s string) error {
+	return errors.New(h.scrubString(s))
 }
 
 // RepoFromOrigin reads owner and name from the origin remote of the checkout

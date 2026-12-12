@@ -404,21 +404,37 @@ func fetchPR(dir, ref, repo string) (*PullRequest, error) {
 func fetchPRHTTP(dir, ref, repoArg string) (*PullRequest, error) {
 	ref = strings.TrimSpace(ref)
 	num := ref
+	urlRepo := ""
 	if i := strings.LastIndex(ref, "/"); i >= 0 {
 		num = ref[i+1:]
+		// A URL like https://github.com/owner/name/pull/5 names its own repository.
+		if head, _, ok := strings.Cut(ref, "/pull/"); ok {
+			urlRepo = head
+		}
 	}
 	n, err := strconv.Atoi(strings.TrimPrefix(num, "#"))
 	if err != nil || n <= 0 {
 		return nil, fmt.Errorf("--pr %q: with %s set, pass the pull request number", ref, ghapi.APIEnv)
 	}
 	var owner, name string
-	if repoArg != "" {
+	switch {
+	case repoArg != "":
 		owner, name, err = ghapi.ParseRepo(repoArg)
-	} else {
+	case urlRepo == "":
 		owner, name, err = ghapi.RepoFromOrigin(dir)
 	}
 	if err != nil {
 		return nil, err
+	}
+	if urlRepo != "" {
+		uo, un, uerr := ghapi.ParseRepo(urlRepo)
+		if uerr != nil {
+			return nil, fmt.Errorf("--pr %q: %w", ref, uerr)
+		}
+		if owner != "" && (!strings.EqualFold(uo, owner) || !strings.EqualFold(un, name)) {
+			return nil, fmt.Errorf("--pr %q is in %s/%s, but the repository is %s/%s", ref, uo, un, owner, name)
+		}
+		owner, name = uo, un
 	}
 	api := ghapi.New(dir)
 	base := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, name, n)

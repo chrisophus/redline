@@ -48,3 +48,34 @@ func TestFetchPRReadsOverHTTP(t *testing.T) {
 		t.Fatal("a non-number needs an error")
 	}
 }
+
+// A PR URL names its own repository. One that disagrees with --repo is refused,
+// and one without --repo is read from the repository in the URL.
+func TestFetchPRHTTPUsesRepoFromURL(t *testing.T) {
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		if strings.HasSuffix(r.URL.Path, "/files") {
+			fmt.Fprint(w, `[]`)
+			return
+		}
+		fmt.Fprint(w, `{"number":5,"user":{"login":"ann"}}`)
+	}))
+	defer srv.Close()
+	t.Setenv("PATH", "")
+	t.Setenv("REDLINE_GITHUB_API", srv.URL+"/github")
+
+	url := "https://github.com/other/repo/pull/5"
+	if _, err := fetchPR(t.TempDir(), url, "o/r"); err == nil {
+		t.Fatal("a URL for another repository needs an error")
+	}
+	if len(paths) != 0 {
+		t.Fatalf("no request expected, got %v", paths)
+	}
+	if _, err := fetchPR(t.TempDir(), url, ""); err != nil {
+		t.Fatal(err)
+	}
+	if len(paths) == 0 || paths[0] != "/github/repos/other/repo/pulls/5" {
+		t.Fatalf("requests: %v", paths)
+	}
+}
