@@ -1,10 +1,8 @@
 package main
 
 import (
-	"bytes"
 	"cmp"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -13,6 +11,7 @@ import (
 	"github.com/chrisophus/redline/internal/change"
 	"github.com/chrisophus/redline/internal/conversation"
 	"github.com/chrisophus/redline/internal/findings"
+	"github.com/chrisophus/redline/internal/ghapi"
 	"github.com/chrisophus/redline/internal/post"
 	"github.com/chrisophus/redline/internal/run"
 	"github.com/chrisophus/redline/internal/target"
@@ -44,7 +43,7 @@ func cmdPost(o opts) error {
 		return fmt.Errorf("post targets the pull request this session reviewed; drop --branch/--commit/--range")
 	}
 
-	owner, repo, err := tgt.PR.OwnerRepo()
+	owner, repo, err := postRepo(o, tgt)
 	if err != nil {
 		return err
 	}
@@ -54,7 +53,7 @@ func cmdPost(o opts) error {
 	// review bodies it already left. This check happens before opening a
 	// connection, so a missing gh command fails immediately instead of
 	// partway through the post.
-	if !o.dryRun {
+	if !o.dryRun && !ghapi.Enabled() {
 		if _, err := exec.LookPath("gh"); err != nil {
 			return fmt.Errorf("posting a review needs the gh CLI on PATH: %w", err)
 		}
@@ -257,7 +256,7 @@ func enforceProfile(dryRun bool, prof *post.Profile, tgt *target.Target, num int
 	if prof == nil {
 		return nil
 	}
-	if _, err := exec.LookPath("gh"); err != nil {
+	if _, err := exec.LookPath("gh"); err != nil && !ghapi.Enabled() {
 		if dryRun {
 			return nil
 		}
@@ -291,8 +290,14 @@ func enforceProfile(dryRun bool, prof *post.Profile, tgt *target.Target, num int
 // answer GET /user; GitHub App installation tokens cannot (403) and GET /app
 // requires a JWT. GraphQL viewer returns the bot login ({slug}[bot]) for both.
 func ghLogin() (string, error) {
-	if login := strings.TrimSpace(os.Getenv("REDLINE_GH_LOGIN")); login != "" {
+	if login := strings.TrimSpace(os.Getenv(ghapi.LoginEnv)); login != "" {
 		return login, nil
+	}
+	if ghapi.Enabled() {
+		// Over HTTP there is no gh to ask, and the proxy's allowlist has no
+		// /user or GraphQL, so the login has to be given.
+		return "", fmt.Errorf("%s is set, so Redline cannot ask GitHub who it posts as: set %s to the login the token belongs to",
+			ghapi.APIEnv, ghapi.LoginEnv)
 	}
 	login, userErr := ghAPIJQ("user", ".login")
 	if userErr == nil && login != "" {
@@ -332,13 +337,42 @@ func ghAPIJQ(path, jq string) (string, error) {
 }
 
 func ghPRHead(owner, repo string, num int) (string, error) {
-	path := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, num)
-	cmd := exec.Command("gh", "api", path, "--jq", ".head.sha")
-	out, err := cmd.Output()
-	if err != nil {
-		return "", ghError(path, err)
+	var pr struct {
+		Head struct {
+			SHA string `json:"sha"`
+		} `json:"head"`
 	}
-	return strings.TrimSpace(string(out)), nil
+	if err := ghapi.New("").GetJSON(prPath(owner, repo, num, ""), &pr); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(pr.Head.SHA), nil
+}
+
+// prPath is a path under the pull request, in the form both transports take.
+func prPath(owner, repo string, num int, sub string) string {
+	p := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, num)
+	if sub != "" {
+		p += "/" + sub
+	}
+	return p
+}
+
+// postRepo is the repository to post to. Over HTTP it is --repo, else the
+// pull request URL the session recorded, else the origin remote. With gh it is
+// the session's pull request URL, as it always was.
+func postRepo(o opts, tgt *target.Target) (owner, repo string, err error) {
+	if !ghapi.Enabled() {
+		return tgt.PR.OwnerRepo()
+	}
+	if o.repo != "" {
+		return ghapi.ParseRepo(o.repo)
+	}
+	// The recorded URL names the repository the review was made against. The
+	// origin remote may be a fork, so it is only the fallback.
+	if owner, repo, urlErr := tgt.PR.OwnerRepo(); urlErr == nil {
+		return owner, repo, nil
+	}
+	return ghapi.RepoFromOrigin(".")
 }
 
 // ghReviewComment and ghReviewRequest mirror the GitHub "create a review" API.
@@ -379,38 +413,36 @@ func reviewRequest(p post.Payload) ghReviewRequest {
 	return req
 }
 
-// submitReview posts one review via `gh api`. GitHub validates every inline
+// submitReview posts one review. GitHub validates every inline
 // comment before creating a review, so a stale or missing patch must not lose
 // the body and all other findings with it.
 func submitReview(owner, repo string, num int, p post.Payload) error {
-	path := fmt.Sprintf("repos/%s/%s/pulls/%d/reviews", owner, repo, num)
+	api := ghapi.New("")
+	path := prPath(owner, repo, num, "reviews")
 	request := reviewRequest(p)
-	out, err := submitReviewRequest(path, request)
+	out, err := submitReviewRequest(api, path, request)
 	if err == nil {
 		return nil
 	}
 	if !strings.Contains(out, "Line could not be resolved") || len(request.Comments) == 0 {
-		return fmt.Errorf("gh api POST %s: %s", path, strings.TrimSpace(out))
+		return fmt.Errorf("%s POST %s: %s", api.Label(), path, out)
 	}
 
 	fmt.Fprintf(os.Stderr, "redline: GitHub could not resolve an inline review line; retrying once with all findings in the review body\n")
 	request = bodyOnlyReview(request)
-	out, err = submitReviewRequest(path, request)
+	out, err = submitReviewRequest(api, path, request)
 	if err != nil {
-		return fmt.Errorf("gh api POST %s retry without inline comments: %s", path, strings.TrimSpace(out))
+		return fmt.Errorf("%s POST %s retry without inline comments: %s", api.Label(), path, out)
 	}
 	return nil
 }
 
-func submitReviewRequest(path string, request ghReviewRequest) (string, error) {
+func submitReviewRequest(api ghapi.Client, path string, request ghReviewRequest) (string, error) {
 	body, err := json.Marshal(request)
 	if err != nil {
 		return "", err
 	}
-	cmd := exec.Command("gh", "api", "--method", "POST", path, "--input", "-")
-	cmd.Stdin = bytes.NewReader(body)
-	out, err := cmd.CombinedOutput()
-	return string(out), err
+	return api.PostJSON(path, body)
 }
 
 // bodyOnlyReview retains the inline findings and their suppression markers
@@ -471,22 +503,14 @@ type ghPRFile struct {
 // ghPRCommentable uses the paginated pull-request files response because its
 // patch fields are the same hunks GitHub checks when it accepts review comments.
 func ghPRCommentable(owner, repo string, num int) (map[string]map[int]bool, error) {
-	path := fmt.Sprintf("repos/%s/%s/pulls/%d/files", owner, repo, num)
-	cmd := exec.Command("gh", "api", "--paginate", "--slurp", path)
-	out, err := cmd.Output()
+	files, err := ghapi.All[ghPRFile](ghapi.New(""), prPath(owner, repo, num, "files"))
 	if err != nil {
-		return nil, ghError(path, err)
-	}
-	var pages [][]ghPRFile
-	if err := json.Unmarshal(out, &pages); err != nil {
-		return nil, fmt.Errorf("decode gh api %s: %w", path, err)
+		return nil, err
 	}
 	patches := make(map[string]string)
-	for _, page := range pages {
-		for _, file := range page {
-			if file.Patch != "" {
-				patches[file.Filename] = file.Patch
-			}
+	for _, file := range files {
+		if file.Patch != "" {
+			patches[file.Filename] = file.Patch
 		}
 	}
 	return post.CommentableLines(patches), nil
@@ -522,16 +546,11 @@ const maxIntent = 2000
 // "Stated intent". Empty when gh cannot be reached, which the body renders as
 // no intent line rather than a broken one.
 func statedIntent(owner, repo string, num int) string {
-	out, err := exec.Command("gh", "pr", "view", fmt.Sprintf("%d", num),
-		"--repo", owner+"/"+repo, "--json", "title,body").Output()
-	if err != nil {
-		return ""
-	}
 	var v struct {
 		Title string `json:"title"`
 		Body  string `json:"body"`
 	}
-	if json.Unmarshal(out, &v) != nil {
+	if ghapi.New("").GetJSON(prPath(owner, repo, num, ""), &v) != nil {
 		return ""
 	}
 	intent := strings.TrimSpace(v.Title)
@@ -589,16 +608,7 @@ type ghAuthoredBody struct {
 // sub-resource (comments or reviews), paginated. The author travels with the
 // body because the caller trusts a suppression marker only from its own login.
 func ghAuthoredField(owner, repo string, num int, sub string) ([]ghAuthoredBody, error) {
-	path := fmt.Sprintf("repos/%s/%s/pulls/%d/%s", owner, repo, num, sub)
-	// --paginate with --slurp returns one array across all pages. Without
-	// --slurp gh concatenates a separate array per page, which is not valid JSON.
-	cmd := exec.Command("gh", "api", "--paginate", "--slurp", path)
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, ghError(path, err)
-	}
-	// Each element is one page's array of items.
-	var pages [][]struct {
+	type authored struct {
 		User struct {
 			Login string `json:"login"`
 		} `json:"user"`
@@ -607,16 +617,15 @@ func ghAuthoredField(owner, repo string, num int, sub string) ([]ghAuthoredBody,
 		SubmittedAt string `json:"submitted_at"`
 		CreatedAt   string `json:"created_at"`
 	}
-	if err := json.Unmarshal(out, &pages); err != nil {
+	all, err := ghapi.All[authored](ghapi.New(""), prPath(owner, repo, num, sub))
+	if err != nil {
 		return nil, err
 	}
 	var items []ghAuthoredBody
-	for _, page := range pages {
-		for _, it := range page {
-			items = append(items, ghAuthoredBody{
-				Login: it.User.Login, Body: it.Body, At: cmp.Or(it.SubmittedAt, it.CreatedAt),
-			})
-		}
+	for _, it := range all {
+		items = append(items, ghAuthoredBody{
+			Login: it.User.Login, Body: it.Body, At: cmp.Or(it.SubmittedAt, it.CreatedAt),
+		})
 	}
 	return items, nil
 }
@@ -666,20 +675,8 @@ func latestReviewedHead(reviews []ghAuthoredBody, login, head string) string {
 	return best
 }
 
-// ghError explains a failed `gh api` call. gh writes its diagnosis to stderr,
-// which only an *exec.ExitError carries, so anything else (gh missing from PATH,
-// a signal, a pipe that could not be opened) has to report the error itself.
-// Reading only ExitError left those cases with a message that named the path and
-// then said nothing, and wrapped no error to unwrap.
-func ghError(path string, err error) error {
-	var ee *exec.ExitError
-	if errors.As(err, &ee) {
-		if detail := strings.TrimSpace(string(ee.Stderr)); detail != "" {
-			return fmt.Errorf("gh api %s: %s", path, detail)
-		}
-	}
-	return fmt.Errorf("gh api %s: %w", path, err)
-}
+// ghError explains a failed `gh api` call.
+func ghError(path string, err error) error { return ghapi.ExecError(path, err) }
 
 func shortSHA(sha string) string {
 	if len(sha) > 8 {

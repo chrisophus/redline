@@ -14,8 +14,10 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 
+	"github.com/chrisophus/redline/internal/ghapi"
 	"github.com/chrisophus/redline/internal/gitx"
 )
 
@@ -87,6 +89,9 @@ type Options struct {
 	Commit string // a single commit, reviewed against its parent
 	Range  string // A..B (B defaults to HEAD)
 	Base   string // explicit base ref, overriding the implied one
+	// Repo is OWNER/NAME, read only when REDLINE_GITHUB_API is set, where there
+	// is no gh to infer the repository. Empty means the origin remote.
+	Repo string
 	// Snapshot is the path of a pull request snapshot (see Snapshot). With PR
 	// it resolves the pull request from the file and the clone, offline.
 	Snapshot string
@@ -252,7 +257,7 @@ func resolvePR(repo *gitx.Repo, opts Options) (*Target, error) {
 	if opts.Snapshot != "" {
 		return resolveSnapshotPR(repo, opts)
 	}
-	pr, err := fetchPR(repo.Root, opts.PR)
+	pr, err := fetchPR(repo.Root, opts.PR, opts.Repo)
 	if err != nil {
 		return nil, err
 	}
@@ -347,7 +352,10 @@ func prHeadRef(repo *gitx.Repo, pr *PullRequest) (string, error) {
 
 // fetchPR reads PR metadata through gh, which already holds the user's
 // credentials. Redline never handles a token itself.
-func fetchPR(dir, ref string) (*PullRequest, error) {
+func fetchPR(dir, ref, repo string) (*PullRequest, error) {
+	if ghapi.Enabled() {
+		return fetchPRHTTP(dir, ref, repo)
+	}
 	if _, err := exec.LookPath("gh"); err != nil {
 		return nil, fmt.Errorf("reviewing a PR needs the gh CLI on PATH: %w", err)
 	}
@@ -387,6 +395,87 @@ func fetchPR(dir, ref string) (*PullRequest, error) {
 	}
 	for _, f := range raw.Files {
 		pr.Files = append(pr.Files, f.Path)
+	}
+	return pr, nil
+}
+
+// fetchPRHTTP reads the same metadata over REDLINE_GITHUB_API: the pull
+// request from GET pulls/<n> and its file list from GET pulls/<n>/files.
+func fetchPRHTTP(dir, ref, repoArg string) (*PullRequest, error) {
+	ref = strings.TrimSpace(ref)
+	num := ref
+	urlRepo := ""
+	if i := strings.LastIndex(ref, "/"); i >= 0 {
+		num = ref[i+1:]
+		// A URL like https://github.com/owner/name/pull/5 names its own repository.
+		if head, _, ok := strings.Cut(ref, "/pull/"); ok {
+			urlRepo = head
+		}
+	}
+	n, err := strconv.Atoi(strings.TrimPrefix(num, "#"))
+	if err != nil || n <= 0 {
+		return nil, fmt.Errorf("--pr %q: with %s set, pass the pull request number", ref, ghapi.APIEnv)
+	}
+	var owner, name string
+	switch {
+	case repoArg != "":
+		owner, name, err = ghapi.ParseRepo(repoArg)
+	case urlRepo == "":
+		owner, name, err = ghapi.RepoFromOrigin(dir)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if urlRepo != "" {
+		uo, un, uerr := ghapi.ParseRepo(urlRepo)
+		if uerr != nil {
+			return nil, fmt.Errorf("--pr %q: %w", ref, uerr)
+		}
+		if owner != "" && (!strings.EqualFold(uo, owner) || !strings.EqualFold(un, name)) {
+			return nil, fmt.Errorf("--pr %q is in %s/%s, but the repository is %s/%s", ref, uo, un, owner, name)
+		}
+		owner, name = uo, un
+	}
+	api := ghapi.New(dir)
+	base := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, name, n)
+	var raw struct {
+		Number  int    `json:"number"`
+		Title   string `json:"title"`
+		Body    string `json:"body"`
+		HTMLURL string `json:"html_url"`
+		Draft   bool   `json:"draft"`
+		User    struct {
+			Login string `json:"login"`
+		} `json:"user"`
+		Base struct {
+			Ref string `json:"ref"`
+			SHA string `json:"sha"`
+		} `json:"base"`
+		Head struct {
+			Ref string `json:"ref"`
+			SHA string `json:"sha"`
+		} `json:"head"`
+	}
+	if err := api.GetJSON(base, &raw); err != nil {
+		return nil, err
+	}
+	files, err := ghapi.All[struct {
+		Filename string `json:"filename"`
+	}](api, base+"/files")
+	if err != nil {
+		return nil, err
+	}
+	pr := &PullRequest{
+		Number: raw.Number, Title: raw.Title, Body: raw.Body,
+		Author: raw.User.Login, URL: raw.HTMLURL,
+		BaseRefName: raw.Base.Ref, HeadRefName: raw.Head.Ref,
+		HeadRefOid: raw.Head.SHA, BaseRefOid: raw.Base.SHA, Draft: raw.Draft,
+	}
+	if pr.Number == 0 {
+		pr.Number = n
+	}
+	for _, f := range files {
+		pr.Files = append(pr.Files, f.Filename)
 	}
 	return pr, nil
 }

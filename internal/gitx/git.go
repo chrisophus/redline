@@ -224,6 +224,15 @@ func (r *Repo) Fetch(remote, refspec string) error {
 	return err
 }
 
+// RemoteURL is the URL the named remote fetches from.
+func (r *Repo) RemoteURL(remote string) (string, error) {
+	out, err := r.git("remote", "get-url", remote)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(out), nil
+}
+
 // AddWorktree materializes a detached worktree at rev, cached by repository
 // identity and commit SHA. A second run against the same commit reuses it.
 // Reviewing a branch or a PR must never move the user off their own checkout.

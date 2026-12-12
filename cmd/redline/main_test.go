@@ -350,7 +350,7 @@ for a in "$@"; do
 done
 case "$sub" in
   user) printf '%%s\n' %s;;
-  head) printf '%%s\n' %s;;
+  head) printf '{"head":{"sha":"%%s"}}' %s;;
 	  files) printf '%%s\n' '[[]]';;
   comments) printf '%%s' %s;;
   reviews) printf '%%s' %s;;
