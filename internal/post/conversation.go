@@ -88,8 +88,8 @@ func threadBody(it conversation.Item) string {
 		fmt.Fprintf(&b, " on `%s`", it.Rule)
 	}
 	b.WriteString("\n\n")
-	b.WriteString(quote(clip(reviewerSaid(it))))
-	if reply := clip(it.Reply); reply != "" {
+	b.WriteString(quote(quoteComments(clip(reviewerSaid(it)))))
+	if reply := quoteComments(clip(it.Reply)); reply != "" {
 		b.WriteString("\n\n**Agent reply**\n\n")
 		b.WriteString(reply)
 	}
