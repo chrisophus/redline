@@ -30,6 +30,8 @@ var commands = []command{
 		flags: reviewFlags, help: reviewHelp, run: cmdReview},
 	{name: "learnings", summary: "draft review rules from what people said about\n              earlier findings on this pull request",
 		flags: learningsFlags, help: learningsHelp, run: cmdLearnings},
+	{name: "snapshot", summary: "write a pull request's GitHub facts to a file, for a\n              review on a machine with no GitHub access",
+		flags: snapshotFlags, help: snapshotHelp, run: cmdSnapshot},
 	{name: "post", summary: "post the session's findings as one PR review",
 		flags: postFlags, help: postHelp, run: cmdPost},
 	{name: "postmortem", summary: "read back what the last review did: what it\n              proposed, what the lookups found, what was ruled",
@@ -152,6 +154,7 @@ func observeFlags(fs *flag.FlagSet, o *opts) {
 	fs.BoolVar(&o.noLint, "no-lint", false, "skip lint delta, suppression, and configuration checks")
 	fs.BoolVar(&o.noContext, "no-context", false, "gather no context beyond the diff")
 	fs.StringVar(&o.screenshots, "screenshots", "", "folder of route screenshots you took, shown under What it looks like")
+	fs.StringVar(&o.prSnapshot, "pr-snapshot", "", "with --pr: read the pull request from this file (redline snapshot), calling neither gh nor git fetch")
 }
 
 func runFlags(fs *flag.FlagSet, o *opts) {
@@ -349,6 +352,11 @@ flags:
                     before/ and after/, plus an optional manifest.json with
                     route, viewport, consoleErrors and failedRequests.
                     Shown under "What it looks like" in report.html.
+  --pr-snapshot FILE
+                    with --pr: read the pull request from a file made by
+                    ` + "`redline snapshot`" + `, and call neither gh nor git fetch. The
+                    base is the file's merge base, and the clone must hold
+                    it and the head.
   --open            open the HTML report when done
   --file            print the report as a file:// path, no server
   --port N          loopback port for the report server (default 8765; the
@@ -390,6 +398,9 @@ session:
                     configuration checks
   --no-context      with --run: gather no context beyond the diff
   --screenshots DIR with --run: route screenshots you took, shown in the report
+  --pr-snapshot FILE
+                    with --run and --pr: read the pull request from a file
+                    made by ` + "`redline snapshot`" + `, and call neither gh nor git fetch
 
 where the call goes:
   --api NAME        anthropic (default) or openai. openai is any endpoint

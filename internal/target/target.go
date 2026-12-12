@@ -56,16 +56,27 @@ type Target struct {
 
 // PullRequest is the subset of PR metadata a review needs.
 type PullRequest struct {
-	Number      int      `json:"number"`
-	Title       string   `json:"title"`
-	Body        string   `json:"body"`
-	Author      string   `json:"author"`
-	URL         string   `json:"url"`
-	BaseRefName string   `json:"baseRefName"`
-	HeadRefName string   `json:"headRefName"`
-	HeadRefOid  string   `json:"headRefOid,omitempty"`
-	Files       []string `json:"files,omitempty"`
-	Draft       bool     `json:"draft"`
+	Number      int    `json:"number"`
+	Title       string `json:"title"`
+	Body        string `json:"body"`
+	Author      string `json:"author"`
+	URL         string `json:"url"`
+	BaseRefName string `json:"baseRefName"`
+	HeadRefName string `json:"headRefName"`
+	HeadRefOid  string `json:"headRefOid,omitempty"`
+	// BaseRefOid is the base branch's tip when the pull request was read, and
+	// MergeBase is where GitHub says the pull request's branch left it. Only a
+	// snapshot carries them: a live review works from origin/<base>.
+	BaseRefOid string `json:"baseRefOid,omitempty"`
+	MergeBase  string `json:"mergeBase,omitempty"`
+	// Threads is the review-threads reply a snapshot carried. It is not saved
+	// with the session: the review keeps what it read of it in PriorReview.
+	Threads json.RawMessage `json:"-"`
+	// FromSnapshot is true for a pull request read from a snapshot, which
+	// means nothing after it may call gh.
+	FromSnapshot bool     `json:"-"`
+	Files        []string `json:"files,omitempty"`
+	Draft        bool     `json:"draft"`
 }
 
 // Options selects a target. At most one of PR, Branch, Commit, and Range.
@@ -76,6 +87,9 @@ type Options struct {
 	Commit string // a single commit, reviewed against its parent
 	Range  string // A..B (B defaults to HEAD)
 	Base   string // explicit base ref, overriding the implied one
+	// Snapshot is the path of a pull request snapshot (see Snapshot). With PR
+	// it resolves the pull request from the file and the clone, offline.
+	Snapshot string
 	// Warn, when set, is called with something the caller should know that
 	// did not stop the resolve. Nil is silence, which is what the tests and
 	// any programmatic caller want.
@@ -114,6 +128,9 @@ func (o Options) exclusive() error {
 	}
 	if n > 1 {
 		return fmt.Errorf("pass only one of --pr, --branch, --commit, --range")
+	}
+	if o.Snapshot != "" && o.PR == "" {
+		return fmt.Errorf("--pr-snapshot goes with --pr")
 	}
 	return nil
 }
@@ -232,6 +249,9 @@ func localCheckout(repo *gitx.Repo, head string) (string, bool) {
 // already checked out the PR tip (typical in CI), it reuses that tree instead
 // of fetching refs/pull/N/head, which GITHUB_TOKEN often cannot read via git.
 func resolvePR(repo *gitx.Repo, opts Options) (*Target, error) {
+	if opts.Snapshot != "" {
+		return resolveSnapshotPR(repo, opts)
+	}
 	pr, err := fetchPR(repo.Root, opts.PR)
 	if err != nil {
 		return nil, err
@@ -332,7 +352,7 @@ func fetchPR(dir, ref string) (*PullRequest, error) {
 		return nil, fmt.Errorf("reviewing a PR needs the gh CLI on PATH: %w", err)
 	}
 	cmd := exec.Command("gh", "pr", "view", ref,
-		"--json", "number,title,body,author,url,baseRefName,headRefName,headRefOid,files,isDraft")
+		"--json", "number,title,body,author,url,baseRefName,baseRefOid,headRefName,headRefOid,files,isDraft")
 	cmd.Dir = dir
 	out, err := cmd.Output()
 	if err != nil {
@@ -352,6 +372,7 @@ func fetchPR(dir, ref string) (*PullRequest, error) {
 		BaseRefName string                  `json:"baseRefName"`
 		HeadRefName string                  `json:"headRefName"`
 		HeadRefOid  string                  `json:"headRefOid"`
+		BaseRefOid  string                  `json:"baseRefOid"`
 		IsDraft     bool                    `json:"isDraft"`
 		Files       []struct{ Path string } `json:"files"`
 	}
@@ -362,7 +383,7 @@ func fetchPR(dir, ref string) (*PullRequest, error) {
 		Number: raw.Number, Title: raw.Title, Body: raw.Body,
 		Author: raw.Author.Login, URL: raw.URL,
 		BaseRefName: raw.BaseRefName, HeadRefName: raw.HeadRefName,
-		HeadRefOid: raw.HeadRefOid, Draft: raw.IsDraft,
+		HeadRefOid: raw.HeadRefOid, BaseRefOid: raw.BaseRefOid, Draft: raw.IsDraft,
 	}
 	for _, f := range raw.Files {
 		pr.Files = append(pr.Files, f.Path)

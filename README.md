@@ -154,6 +154,8 @@ go build ./cmd/redline
 ./redline run --no-context        # no context beyond the diff, to compare against a run with it
 ./redline run --screenshots shots # show route screenshots you took under "What it looks like"
 ./redline run --pr 123            # observe an open pull request
+./redline snapshot --pr 123 > pr.json                 # where gh works: the PR's facts, to a file
+./redline review --run --pr 123 --pr-snapshot pr.json # where it does not: review from the file and the clone
 ./redline post --pr 123           # post the session's findings as one PR review
 ./redline post --pr 123 --profile .github/redline-review.yml
 ./redline post --pr 123 --dry-run # print the review payload instead of posting

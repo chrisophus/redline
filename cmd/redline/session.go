@@ -33,7 +33,7 @@ var (
 
 // observeOnlyFlags mean something only while a change is being observed, so
 // review accepts them only with --run.
-var observeOnlyFlags = []string{"base", "upstream", "migrations", "prepare", "allow-missing-coverage", "no-lint", "no-context", "screenshots"}
+var observeOnlyFlags = []string{"base", "upstream", "migrations", "prepare", "allow-missing-coverage", "no-lint", "no-context", "screenshots", "pr-snapshot"}
 
 // targetSession names the session a command's target flags point at. It reads
 // only the flags, so `run --pr 7` and a later `review --pr 7` arrive at the
@@ -98,7 +98,7 @@ func workingTreeName() string {
 // resolveSession points o.out at the session directory the command works on,
 // before it runs. set holds the flags the caller passed.
 func resolveSession(c command, o *opts, set map[string]bool) error {
-	if c.name == "gc" || c.name == "dispositions" || c.name == "miss" || c.name == "history" {
+	if c.name == "gc" || c.name == "dispositions" || c.name == "miss" || c.name == "history" || c.name == "snapshot" {
 		return nil
 	}
 	observes := c.name == "run" || (c.name == "review" && o.observe)

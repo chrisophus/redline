@@ -31,6 +31,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   They are embedded in `report.html` under "What it looks like", after only
   or side by side. The reviewer gets the route list and the errors, not the
   images. Without the flag a UI change still reports the check as not built.
+- **A pull request can be reviewed on a machine with no GitHub access.**
+  `redline snapshot --pr N` writes the pull request's description, base and
+  head commits, the merge base GitHub computes, its files and its review
+  threads to a file. `--pr-snapshot FILE` on `run` and `review --run` reads
+  that file in place of gh and git fetch, and compares against the file's
+  merge base, so a clone with an old copy of the base branch no longer puts
+  other changes in the diff. The clone has to hold the head and the merge
+  base, and the run says which commit is missing when it does not. `post`
+  already works from a session copied to another directory.
 - **A change over the ceiling is reviewed with diffs held back, not refused.**
   Context is deferred, every changed file is listed with its line counts, and
   as many diffs as fit are shown: non-test files first, then files the
