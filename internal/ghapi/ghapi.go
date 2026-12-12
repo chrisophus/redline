@@ -28,7 +28,7 @@ const (
 	// http://127.0.0.1:8899/github. A request goes to <base>/<path>.
 	APIEnv = "REDLINE_GITHUB_API"
 	// TokenEnv is the bearer token the HTTP route sends. It is never printed.
-	TokenEnv = "REDLINE_GITHUB_TOKEN"
+	TokenEnv = "REDLINE_GITHUB_TOKEN" //nolint:gosec // G101: the name of a variable, not a credential
 	// LoginEnv names the login Redline posts as.
 	LoginEnv = "REDLINE_GH_LOGIN"
 
