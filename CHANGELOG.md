@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.2] - 2026-12-13
+
 ### Added
 - **A report shown in a frame can hand its queued comments to the page around
   it.** When the page starts framed it posts `{type: "redline:ready"}` to its
