@@ -1140,6 +1140,7 @@ out.pending = run((api, items) => { host(api); api.send(items); });
 out.timeout = run((api, items, c) => { host(api); api.send(items); c.timers[0].f(); });
 out.hide = run((api) => { host(api); api.fire({type: "redline:host", send: false}, "https://studio.example"); });
 out.reshow = run((api) => { host(api); api.fire({type: "redline:host", send: false}, "https://studio.example"); host(api); });
+out.hidePending = run((api, items, c) => { host(api); api.send(items); api.fire({type: "redline:host", send: false}, "https://studio.example"); if (c.timers[0].f) c.timers[0].f(); });
 console.log(JSON.stringify(out));
 `
 
@@ -1205,6 +1206,9 @@ func TestFramedReportWaitsForHostAnswer(t *testing.T) {
 	}
 	if r := got["hide"]; !r.Btns[0].Hidden || !r.Btns[1].Hidden {
 		t.Errorf("send false should hide the buttons: %+v", r)
+	}
+	if r := got["hidePending"]; !noneSent(r) || r.Saves != 0 || !r.Btns[0].Hidden || r.Btns[0].Disabled {
+		t.Errorf("send false during a pending send should keep the queue: %+v", r)
 	}
 	if r := got["reshow"]; r.Btns[0].Hidden || r.Btns[1].Hidden {
 		t.Errorf("send true after send false should show the buttons: %+v", r)

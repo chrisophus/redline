@@ -1086,6 +1086,7 @@ textarea.new{width:100%;font:inherit;font-size:13px;padding:8px;border-radius:6p
       if (d.send !== true) {
         // The host can no longer take comments. The herdr buttons stay.
         hostOn = false;
+        finishHost(false, "the host can no longer take comments");
         if (!herdrOn) sendBtns.forEach(function (b) { b.hidden = true; });
         return;
       }
