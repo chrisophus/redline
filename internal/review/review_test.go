@@ -959,3 +959,22 @@ func TestEveryStageGetsTheShippedPrompt(t *testing.T) {
 		}
 	}
 }
+
+// A thread read over REST has no resolved state, so the prompt must say that
+// once rather than let "not closed" read as "still open".
+func TestPromptSaysWhenResolutionIsUnknown(t *testing.T) {
+	in := Input{Prior: []feedback.Thread{
+		{File: "a.go", Line: 1, Said: "x", ResolvedUnknown: true},
+		{File: "b.go", Line: 2, Said: "y", ResolvedUnknown: true, Replies: []feedback.Reply{{Author: "dev", Body: "ok"}}},
+	}}
+	got, err := Assemble(in, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(got.Prompt, "Whether a thread was resolved is not known"); n != 1 {
+		t.Fatalf("want the note once, got %d:\n%s", n, got.Prompt)
+	}
+	if strings.Contains(got.Prompt, "thread still open") || strings.Contains(got.Prompt, "nobody closed it") {
+		t.Fatalf("an unknown state was reported as open:\n%s", got.Prompt)
+	}
+}

@@ -25,6 +25,14 @@ The requests are REST only, and only these, all under `repos/<owner>/<repo>/`:
   each read with `per_page=100` and `page=N` until a page comes back short
 - `POST pulls/<n>/reviews` with event `COMMENT`
 
+`redline run --pr N` and `redline review --run --pr N` also read the pull
+request's earlier threads in this mode, with the same two list requests
+(`pulls/<n>/comments` and `pulls/<n>/reviews`), so they make no other request.
+REST cannot say whether a thread was resolved, so the review is told that this
+is not known. The login Redline posted as comes from `REDLINE_GH_LOGIN`; without
+it the read fails with a message naming the variable. A snapshot still keeps
+the GraphQL reply, which needs `gh` where the snapshot is made.
+
 `--pr` takes a number in this mode. The repository is `--repo OWNER/NAME`, else
 the pull request URL the session recorded, else the `origin` remote read with
 `git`. A response that is not 2xx is an error showing the status and the

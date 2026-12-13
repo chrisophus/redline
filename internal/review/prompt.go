@@ -561,6 +561,13 @@ func (in Input) heardSection() string {
 		"Where the diff or the context below contradicts them, say so once, as a new finding, " +
 		"naming what you saw that they did not.\n\n")
 	for _, t := range in.Prior {
+		if t.ResolvedUnknown {
+			b.WriteString("Whether a thread was resolved is not known for these, so \"not closed\" " +
+				"below does not mean it is still open.\n\n")
+			break
+		}
+	}
+	for _, t := range in.Prior {
 		loc := t.File
 		if t.Line > 0 {
 			loc = fmt.Sprintf("%s:%d", t.File, t.Line)
@@ -594,6 +601,10 @@ func outcomeOf(t feedback.Thread) string {
 	case t.InBody:
 		// A summary finding has no thread, so silence about it means nothing.
 		return "written into an earlier review's summary, where nobody can reply to it or close it"
+	case t.ResolvedUnknown && len(t.Replies) > 0:
+		parts = append(parts, "answered")
+	case t.ResolvedUnknown:
+		parts = append(parts, "nobody replied")
 	case t.Resolved && len(t.Replies) > 0:
 		parts = append(parts, "answered and the thread closed")
 	case t.Resolved:

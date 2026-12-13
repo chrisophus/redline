@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **A review over `REDLINE_GITHUB_API` now reads the pull request's earlier
+  threads without `gh`.** It used to report that it could not read them, so a
+  second review did not see the replies under the first. It reads
+  `pulls/<n>/comments` and `pulls/<n>/reviews` and needs `REDLINE_GH_LOGIN`.
+  REST cannot say whether a thread was resolved, and the review is told so.
+
 ## [0.25.0] - 2026-12-12
 
 ### Added
