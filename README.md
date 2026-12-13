@@ -1054,7 +1054,7 @@ type into your agent. If the agent is waiting on a permission prompt, the
 button says so and nothing is sent.
 
 A report shown inside a frame of another page, such as a saved `report.html`
-in a viewer, can hand the queued comments to that page. There are three
+in a viewer, can hand the queued comments to that page. There are four
 messages, all through `postMessage`. The report posts `{type: "redline:ready"}`
 to its parent once, when it starts. The parent answers `{type: "redline:host",
 send: true}`, and the report ignores it unless it comes from its own parent.
@@ -1062,8 +1062,13 @@ The Send to agent buttons then show, and a press posts `{type: "redline:send",
 text}` to the parent, where `text` is the payload Copy for the agent puts on
 the clipboard. The report sends it only to the origin the answer came from, so
 a parent with an opaque origin (`null`, as with a `file://` page) is not
-accepted as a host. The comments are marked sent and the button says Sent. The
-herdr path above wins when both are there. A report that is not framed, or
+accepted as a host. The buttons say Sending and are disabled until the parent
+answers `{type: "redline:sent", ok, error}`. On `ok: true` the comments are
+marked sent and the button says Sent. On `ok: false` they stay queued, the
+buttons come back, and the `error` text is shown. If no answer comes within 10
+seconds, the report treats the send as done, since an older parent does not
+answer. The parent can post `{type: "redline:host", send: false}` later to hide
+the buttons again, and `send: true` to show them. The herdr path above wins when both are there. A report that is not framed, or
 whose parent never answers, shows only Copy for the agent.
 
 What was sent is saved to `conversation.json` in the session directory. The

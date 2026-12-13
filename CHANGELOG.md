@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **A framed report waits for the host's answer before marking comments
+  sent.** After `{type: "redline:send", text}` the buttons say Sending until
+  the parent posts `{type: "redline:sent", ok, error}`. On `ok: false` the
+  comments stay queued and the error shows. With no answer in 10 seconds the
+  send counts as done, as before. A later `{type: "redline:host", send: false}`
+  hides the Send to agent buttons, and `send: true` shows them again.
+
 ## [0.25.2] - 2026-12-13
 
 ### Added

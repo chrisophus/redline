@@ -1080,7 +1080,16 @@ textarea.new{width:100%;font:inherit;font-size:13px;padding:8px;border-radius:6p
     window.addEventListener("message", function (ev) {
       if (ev.source !== window.parent) return;
       var d = ev.data;
-      if (!d || d.type !== "redline:host" || d.send !== true) return;
+      if (!d) return;
+      if (d.type === "redline:sent") { hostAnswered(d); return; }
+      if (d.type !== "redline:host") return;
+      if (d.send !== true) {
+        // The host can no longer take comments. The herdr buttons stay.
+        hostOn = false;
+        finishHost(false, "the host can no longer take comments");
+        if (!herdrOn) sendBtns.forEach(function (b) { b.hidden = true; });
+        return;
+      }
       // An opaque origin ("null") cannot be a postMessage target, so such a
       // parent is not accepted as a host.
       if (!ev.origin || ev.origin === "null") return;
@@ -1092,15 +1101,35 @@ textarea.new{width:100%;font:inherit;font-size:13px;padding:8px;border-radius:6p
     });
     window.parent.postMessage({type: "redline:ready"}, "*");
   }
-  function sendToHost(items) {
-    window.parent.postMessage({type: "redline:send", text: agentPayload(items)}, hostOrigin);
-    items.forEach(function (c) {
+  // The comments stay queued until the host answers with
+  // {type: "redline:sent", ok, error}. A host that predates the answer never
+  // sends one, so after hostWaitMs the send counts as done.
+  var hostWaitMs = 10000;
+  var pendingHost = null;
+  function finishHost(ok, error) {
+    var p = pendingHost;
+    if (!p) return;
+    pendingHost = null;
+    clearTimeout(p.timer);
+    sendBtns.forEach(function (b) { b.disabled = false; });
+    if (!ok) { flashSend("Not sent: " + (error || "unknown error")); return; }
+    p.items.forEach(function (c) {
       c.sent = true;
       var el = document.querySelector('.cmt[data-id="' + CSS.escape(c.id) + '"]');
       if (el) el.classList.add("sent");
     });
     save();
     flashSend("Sent");
+  }
+  function hostAnswered(d) {
+    finishHost(d.ok !== false, typeof d.error === "string" ? d.error : "");
+  }
+  function sendToHost(items) {
+    if (pendingHost) return;
+    sendBtns.forEach(function (b) { b.disabled = true; });
+    setSendLabel("Sending");
+    pendingHost = {items: items, timer: setTimeout(function () { finishHost(true); }, hostWaitMs)};
+    window.parent.postMessage({type: "redline:send", text: agentPayload(items)}, hostOrigin);
   }
   function send() {
     var items = unsent();

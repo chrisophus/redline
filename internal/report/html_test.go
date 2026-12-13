@@ -1,7 +1,9 @@
 package report
 
 import (
+	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -1095,5 +1097,120 @@ func TestReportHandsCommentsToFramingPage(t *testing.T) {
 	}
 	if strings.Count(html, `"redline:ready"`) != 1 {
 		t.Error("the report should post redline:ready from one place only")
+	}
+}
+
+// hostHarness runs the framing script of the report under node with a stub
+// page around it. It prints one JSON object per scenario.
+const hostHarness = `
+const src = require("fs").readFileSync(0, "utf8");
+function run(steps) {
+  const listeners = [], posted = [], timers = [], labels = [];
+  const parent = {postMessage: (m, o) => posted.push({m, o})};
+  const win = {parent, addEventListener: (t, f) => listeners.push(f)};
+  const btns = [0, 1].map(() => ({hidden: true, disabled: false, textContent: ""}));
+  const els = {};
+  const state = {saves: 0, sent: []};
+  const body = ` + "`" + `
+    var window = W, sendBtns = B, sendLabel = "Send to agent";
+    function setSendLabel(t) { B.forEach(function (b) { b.textContent = t; }); }
+    function flashSend(t) { setSendLabel(t); L.push(t); }
+    function agentPayload() { return "payload"; }
+    function save() { S.saves++; }
+    var CSS = {escape: function (s) { return s; }};
+    var document = {querySelector: function (q) { return {classList: {add: function () { S.sent.push(q); }}}; }};
+    var setTimeout = function (f, ms) { T.push({f: f, ms: ms}); return T.length; };
+    var clearTimeout = function (id) { if (T[id - 1]) T[id - 1].f = null; };
+    ` + "`" + ` + src + ` + "`" + `
+    return {fire: function (d, origin) { listeners.forEach(function (f) { f({source: window.parent, origin: origin, data: d}); }); },
+            send: sendToHost};
+  ` + "`" + `;
+  const api = new Function("W", "B", "L", "S", "T", "listeners", body)(win, btns, labels, state, timers, listeners);
+  const items = [{id: "a"}, {id: "b"}];
+  steps(api, items, {btns, posted, timers, labels, state});
+  return {btns: btns.map(b => ({hidden: b.hidden, disabled: b.disabled, text: b.textContent})),
+          sent: items.map(i => !!i.sent), saves: state.saves, labels, posted: posted.filter(p => p.m.type === "redline:send").length,
+          waits: timers.map(t => t.ms)};
+}
+const host = (api) => api.fire({type: "redline:host", send: true}, "https://studio.example");
+const out = {};
+out.ok = run((api, items) => { host(api); api.send(items); api.fire({type: "redline:sent", ok: true}, "https://studio.example"); });
+out.fail = run((api, items) => { host(api); api.send(items); api.fire({type: "redline:sent", ok: false, error: "<b>no pane</b>"}, "https://studio.example"); });
+out.pending = run((api, items) => { host(api); api.send(items); });
+out.timeout = run((api, items, c) => { host(api); api.send(items); c.timers[0].f(); });
+out.hide = run((api) => { host(api); api.fire({type: "redline:host", send: false}, "https://studio.example"); });
+out.reshow = run((api) => { host(api); api.fire({type: "redline:host", send: false}, "https://studio.example"); host(api); });
+out.hidePending = run((api, items, c) => { host(api); api.send(items); api.fire({type: "redline:host", send: false}, "https://studio.example"); if (c.timers[0].f) c.timers[0].f(); });
+console.log(JSON.stringify(out));
+`
+
+type hostRun struct {
+	Btns []struct {
+		Hidden   bool
+		Disabled bool
+		Text     string
+	}
+	Sent   []bool
+	Saves  int
+	Labels []string
+	Posted int
+	Waits  []int
+}
+
+// The framing script is cut out of the rendered page and run with stubs for
+// the page around it, so the answer handling is exercised and not only
+// present in the text.
+func TestFramedReportWaitsForHostAnswer(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("node not installed")
+	}
+	html, err := HTML(HTMLInput{
+		Report: &findings.Report{BaseSHA: "abcdef0123456789", Coverage: findings.Coverage{ChangedFiles: 1, ExaminedFiles: 1}},
+		Change: &change.Set{
+			Target: &target.Target{Kind: target.KindBranch, Head: "ffffffffffffffff", Label: "feat/x"},
+			Files:  []change.File{{Path: "a.go", Diff: "@@ -1 +1 @@\n-a\n+b\n", Areas: []string{"code"}}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := strings.Index(html, "  var herdrOn = false;")
+	end := strings.Index(html, "  function send() {")
+	if start < 0 || end < start {
+		t.Fatal("framing script not found in the report")
+	}
+	cmd := exec.Command("node", "-e", hostHarness)
+	cmd.Stdin = strings.NewReader(html[start:end])
+	raw, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, raw)
+	}
+	var got map[string]hostRun
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("harness output: %v\n%s", err, raw)
+	}
+	allSent := func(r hostRun) bool { return r.Sent[0] && r.Sent[1] }
+	noneSent := func(r hostRun) bool { return !r.Sent[0] && !r.Sent[1] }
+
+	if r := got["ok"]; !allSent(r) || r.Saves != 1 || r.Btns[0].Text != "Sent" || r.Btns[0].Disabled {
+		t.Errorf("ok true should mark sent and save: %+v", r)
+	}
+	if r := got["fail"]; !noneSent(r) || r.Saves != 0 || r.Btns[0].Disabled || r.Btns[0].Text != "Not sent: <b>no pane</b>" {
+		t.Errorf("ok false should keep the queue and show the error text: %+v", r)
+	}
+	if r := got["pending"]; !noneSent(r) || !r.Btns[0].Disabled || r.Btns[0].Text != "Sending" || r.Posted != 1 {
+		t.Errorf("before the answer the buttons say Sending and nothing is marked: %+v", r)
+	}
+	if r := got["timeout"]; !allSent(r) || r.Saves != 1 || len(r.Waits) != 1 || r.Waits[0] != 10000 || r.Btns[0].Disabled {
+		t.Errorf("no answer in 10 seconds should mark sent: %+v", r)
+	}
+	if r := got["hide"]; !r.Btns[0].Hidden || !r.Btns[1].Hidden {
+		t.Errorf("send false should hide the buttons: %+v", r)
+	}
+	if r := got["hidePending"]; !noneSent(r) || r.Saves != 0 || !r.Btns[0].Hidden || r.Btns[0].Disabled {
+		t.Errorf("send false during a pending send should keep the queue: %+v", r)
+	}
+	if r := got["reshow"]; r.Btns[0].Hidden || r.Btns[1].Hidden {
+		t.Errorf("send true after send false should show the buttons: %+v", r)
 	}
 }
