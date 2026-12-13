@@ -1074,13 +1074,18 @@ textarea.new{width:100%;font:inherit;font-size:13px;padding:8px;border-radius:6p
   // parent knows when to answer.
   var herdrOn = false;
   var hostOn = false;
+  var hostOrigin = "";
   var framed = window.parent !== window;
   if (framed) {
     window.addEventListener("message", function (ev) {
       if (ev.source !== window.parent) return;
       var d = ev.data;
       if (!d || d.type !== "redline:host" || d.send !== true) return;
+      // An opaque origin ("null") cannot be a postMessage target, so such a
+      // parent is not accepted as a host.
+      if (!ev.origin || ev.origin === "null") return;
       hostOn = true;
+      hostOrigin = ev.origin;
       if (herdrOn) return;
       setSendLabel(sendLabel);
       sendBtns.forEach(function (b) { b.hidden = false; });
@@ -1088,7 +1093,7 @@ textarea.new{width:100%;font:inherit;font-size:13px;padding:8px;border-radius:6p
     window.parent.postMessage({type: "redline:ready"}, "*");
   }
   function sendToHost(items) {
-    window.parent.postMessage({type: "redline:send", text: agentPayload(items)}, "*");
+    window.parent.postMessage({type: "redline:send", text: agentPayload(items)}, hostOrigin);
     items.forEach(function (c) {
       c.sent = true;
       var el = document.querySelector('.cmt[data-id="' + CSS.escape(c.id) + '"]');

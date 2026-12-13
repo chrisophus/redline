@@ -1085,7 +1085,8 @@ func TestReportHandsCommentsToFramingPage(t *testing.T) {
 		`ev.source !== window.parent`,
 		`d.type !== "redline:host"`,
 		`{type: "redline:ready"}`,
-		`{type: "redline:send", text: agentPayload(items)}`,
+		`{type: "redline:send", text: agentPayload(items)}, hostOrigin)`,
+		`hostOrigin = ev.origin`,
 		`if (hostOn && !herdrOn)`,
 	} {
 		if !strings.Contains(html, want) {

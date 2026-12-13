@@ -1060,7 +1060,9 @@ to its parent once, when it starts. The parent answers `{type: "redline:host",
 send: true}`, and the report ignores it unless it comes from its own parent.
 The Send to agent buttons then show, and a press posts `{type: "redline:send",
 text}` to the parent, where `text` is the payload Copy for the agent puts on
-the clipboard. The comments are marked sent and the button says Sent. The
+the clipboard. The report sends it only to the origin the answer came from, so
+a parent with an opaque origin (`null`, as with a `file://` page) is not
+accepted as a host. The comments are marked sent and the button says Sent. The
 herdr path above wins when both are there. A report that is not framed, or
 whose parent never answers, shows only Copy for the agent.
 
