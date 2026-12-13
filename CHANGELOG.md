@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **A report shown in a frame can hand its queued comments to the page around
+  it.** When the page starts framed it posts `{type: "redline:ready"}` to its
+  parent. If the parent answers `{type: "redline:host", send: true}`, the Send
+  to agent buttons show, and a press posts `{type: "redline:send", text}` to the
+  parent, where `text` is what Copy for the agent copies. The herdr path wins
+  when both are there. A report that is not framed, or whose parent never
+  answers, behaves as before.
+
 ## [0.25.1] - 2026-12-13
 
 ### Fixed

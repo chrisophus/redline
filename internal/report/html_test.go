@@ -1066,3 +1066,33 @@ func TestInterfaceSectionShowsWithoutUIFiles(t *testing.T) {
 		t.Error("no interface section")
 	}
 }
+
+// A saved report shown in a frame has no server and no herdr pane. The page
+// that frames it can take the queued comments through three messages.
+func TestReportHandsCommentsToFramingPage(t *testing.T) {
+	html, err := HTML(HTMLInput{
+		Report: &findings.Report{BaseSHA: "abcdef0123456789", Coverage: findings.Coverage{ChangedFiles: 1, ExaminedFiles: 1}},
+		Change: &change.Set{
+			Target: &target.Target{Kind: target.KindBranch, Head: "ffffffffffffffff", Label: "feat/x"},
+			Files:  []change.File{{Path: "a.go", Diff: "@@ -1 +1 @@\n-a\n+b\n", Areas: []string{"code"}}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`window.parent !== window`,
+		`ev.source !== window.parent`,
+		`d.type !== "redline:host"`,
+		`{type: "redline:ready"}`,
+		`{type: "redline:send", text: agentPayload(items)}`,
+		`if (hostOn && !herdrOn)`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("report script missing %q", want)
+		}
+	}
+	if strings.Count(html, `"redline:ready"`) != 1 {
+		t.Error("the report should post redline:ready from one place only")
+	}
+}
