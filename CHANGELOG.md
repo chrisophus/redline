@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.1] - 2026-12-13
+
 ### Fixed
 - **A review over `REDLINE_GITHUB_API` now reads the pull request's earlier
   threads without `gh`.** It used to report that it could not read them, so a
