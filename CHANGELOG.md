@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-12
+
 ### Added
 - **`redline post` can reach GitHub over plain HTTP.** With
   `REDLINE_GITHUB_API` set, it makes its requests with a bearer token from
