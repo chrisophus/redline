@@ -132,7 +132,7 @@ func TestRepositoryReviewProfileKeepsGateFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// .sandbox/redline-fresh.sh reads both markers.
+	// A gate script reads both markers.
 	if p.ReviewMarker != "redline-review:v1" || p.FindingMarker != "redline-finding:v1" {
 		t.Fatalf("markers changed: %q %q", p.ReviewMarker, p.FindingMarker)
 	}
