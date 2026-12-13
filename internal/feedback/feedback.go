@@ -34,6 +34,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/chrisophus/redline/internal/ghapi"
 	"github.com/chrisophus/redline/internal/post"
 )
 
@@ -71,6 +72,9 @@ type Thread struct {
 	// reply to it or close it there, so Replies, Resolved and Outdated are
 	// always empty for one.
 	InBody bool `json:"inBody,omitempty"`
+	// ResolvedUnknown says the thread was read over REST, which cannot tell
+	// whether it was closed. Resolved is false for one, and means nothing.
+	ResolvedUnknown bool `json:"resolvedUnknown,omitempty"`
 }
 
 // Reply is one person's answer to a finding.
@@ -110,6 +114,9 @@ func (t Thread) Disputed() bool {
 func Resolve(owner, repo string, number int) ([]Thread, error) {
 	if owner == "" || repo == "" || number <= 0 {
 		return nil, nil
+	}
+	if ghapi.Enabled() {
+		return fetchREST(ghapi.New(""), owner, repo, number)
 	}
 	out, err := Fetch(owner, repo, number)
 	if err != nil {
@@ -278,6 +285,19 @@ func Parse(raw []byte) ([]Thread, error) {
 		}
 		out = append(out, t)
 	}
+	var reviews []reviewBody
+	for _, r := range w.Data.Repository.PullRequest.Reviews.Nodes {
+		reviews = append(reviews, reviewBody{Author: r.Author.Login, Body: r.Body})
+	}
+	return finish(out, reviews, w.Data.Viewer.Login), nil
+}
+
+// reviewBody is a review's summary and who wrote it.
+type reviewBody struct{ Author, Body string }
+
+// finish adds the findings written into the viewer's review summaries to the
+// threads, and puts the result in a stable order.
+func finish(out []Thread, reviews []reviewBody, viewer string) []Thread {
 	said := map[string]bool{}
 	for _, t := range out {
 		said[t.Fingerprint] = true
@@ -289,9 +309,9 @@ func Parse(raw []byte) ([]Thread, error) {
 	// same rule. The query asks for the newest hundred reviews, since the
 	// newest summaries hold the findings a new review is most likely to say
 	// again.
-	login := postingLogin(w.Data.Viewer.Login)
-	for _, r := range w.Data.Repository.PullRequest.Reviews.Nodes {
-		if login == "" || !sameLogin(r.Author.Login, login) {
+	login := postingLogin(viewer)
+	for _, r := range reviews {
+		if login == "" || !sameLogin(r.Author, login) {
 			continue
 		}
 		for _, t := range inBody(r.Body) {
@@ -312,7 +332,7 @@ func Parse(raw []byte) ([]Thread, error) {
 		}
 		return out[i].Fingerprint < out[j].Fingerprint
 	})
-	return out, nil
+	return out
 }
 
 // reviewerRules are the rules a reviewer's own finding is fingerprinted under:
