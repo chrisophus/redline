@@ -333,11 +333,23 @@ func sendTurn(ctx context.Context, opts Options, conv conversation, remaining in
 	var err error
 	for attempt := 1; ; attempt++ {
 		r, err = conv.send(ctx, remaining, turn)
-		if err == nil || attempt >= sendAttempts || !connectionBroke(err) {
+		err = ClassifyProviderError(err, opts.API, opts.Model)
+		var pe *ProviderError
+		classified := errors.As(err, &pe)
+		if classified {
+			pe.Attempts = attempt
+		}
+		retry := connectionBroke(err) || retryableStatus(err) || (classified && pe.Retryable())
+		if err == nil || attempt >= sendAttempts || !retry {
 			return r, err
 		}
 		*total = total.plus(r.usage)
 		wait := sendBackoff[min(attempt-1, len(sendBackoff)-1)]
+		if classified && pe.RetryAfter > 0 {
+			// The provider said when to come back. Capped, so a header
+			// asking for an hour fails the run instead of stalling it.
+			wait = min(pe.RetryAfter, maxRetryAfter)
+		}
 		if opts.Progress != nil {
 			opts.Progress(fmt.Sprintf("%s turn %d: %v; sending it again in %s (attempt %d of %d)",
 				stage, turn, err, wait, attempt+1, sendAttempts))
@@ -358,6 +370,9 @@ const sendAttempts = 3
 // sendBackoff is the wait before each retry. A var so a test can drive it in
 // milliseconds; nothing in the product writes to it.
 var sendBackoff = []time.Duration{2 * time.Second, 8 * time.Second}
+
+// maxRetryAfter is the longest wait a retry-after header is honoured for.
+var maxRetryAfter = time.Minute
 
 // connectionBroke reports whether an error is the network rather than the
 // request. A stall is Redline's own; the rest are what a dropped connection

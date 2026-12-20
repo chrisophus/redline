@@ -346,7 +346,7 @@ func describedBy(one *Result, err error, model string) described {
 	d.CostUSD, d.CostKnown = one.CostUSD, one.CostKnown
 	switch {
 	case err != nil:
-		d.Failed = err.Error()
+		d.Failed, d.Err = err.Error(), err
 		return d
 	case one.Review.Overview == "":
 		d.Failed = "the describing call returned no overview"
@@ -416,6 +416,7 @@ func fanOut(ctx context.Context, in Input, opts Options, res *Result, cohorts []
 	merged.Cached = opts.cacheOn()
 	var kept []*Result
 	var failures []string
+	var firstErr error
 	for _, a := range out {
 		if a.res != nil {
 			merged.Usage.InputTokens += a.res.Usage.InputTokens
@@ -429,6 +430,9 @@ func fanOut(ctx context.Context, in Input, opts Options, res *Result, cohorts []
 		}
 		if a.err != nil {
 			failures = append(failures, a.err.Error())
+			if firstErr == nil {
+				firstErr = a.err
+			}
 			continue
 		}
 		merged.Stubs += a.res.Stubs
@@ -446,7 +450,7 @@ func fanOut(ctx context.Context, in Input, opts Options, res *Result, cohorts []
 		return merged, fmt.Errorf("stage one drew no cohort covering any shown file")
 	}
 	if len(kept) == 0 {
-		return merged, fmt.Errorf("all %d cohort call(s) failed: %s", len(cohorts), failures[0])
+		return merged, fmt.Errorf("all %d cohort call(s) failed: %w", len(cohorts), firstErr)
 	}
 	// The same union the samples take, by the same key: two cohorts that both
 	// reach for a file on the boundary between them are describing one defect,

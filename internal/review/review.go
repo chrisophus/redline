@@ -21,6 +21,7 @@ package review
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -859,6 +860,9 @@ type Result struct {
 	// not read the same.
 	Synopsis       bool   `json:"synopsis,omitempty"`
 	SynopsisFailed string `json:"synopsisFailed,omitempty"`
+	// ProviderClass is the class of provider answer the run ended on, set by
+	// the command that sees the error, empty for a run that did not.
+	ProviderClass Class `json:"providerClass,omitempty"`
 	// SynopsisReused records that the walkthrough came from --reuse-synopsis
 	// rather than a describing call this run paid for: SynopsisOutputTokens is
 	// zero either way, and a reader comparing two rows' cost needs to know
@@ -1429,6 +1433,12 @@ func runJudged(ctx context.Context, in Input, opts Options, res *Result) (*Resul
 			out := d.Result
 			if out == nil {
 				out = res
+			}
+			var pe *ProviderError
+			if errors.As(d.Err, &pe) {
+				// Retrying with other flags would fail the same way, so the
+				// advice below does not apply.
+				return out, fmt.Errorf("the describing call failed: %w", d.Err)
 			}
 			return out, fmt.Errorf("the describing call did not produce a walkthrough: %s; "+
 				"fix that and run again, or pass --no-synopsis to write the walkthrough "+

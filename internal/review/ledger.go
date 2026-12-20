@@ -51,6 +51,10 @@ type Entry struct {
 	// half-price fixtures would drag that average somewhere no interactive
 	// run can reach.
 	Batched bool `json:"batched,omitempty"`
+	// ProviderClass is set on a row whose run ended on a usage limit, a rate
+	// limit or an overload. Such a run may have spent nothing, so without it
+	// the row would not exist, or would read as a free review.
+	ProviderClass Class `json:"providerClass,omitempty"`
 	// Cached marks a row that asked for a cache breakpoint. Usage already
 	// carries the read and write counts; this says whether a zero read is a
 	// prefix that broke or a run that never asked, which are the same two
@@ -138,7 +142,7 @@ func Record(dir string, r *Result) error {
 		Usage: r.Usage, CostUSD: r.CostUSD, Known: r.CostKnown,
 		Seconds: r.Duration.Seconds(), Findings: len(r.Review.Comments),
 		StopReason: r.StopReason, Truncated: r.Truncated,
-		Batched: r.Batched, Cached: r.Cached,
+		Batched: r.Batched, Cached: r.Cached, ProviderClass: r.ProviderClass,
 		Synopsis: r.Synopsis, SynopsisOutputTokens: r.SynopsisOutputTokens, SynopsisReused: r.SynopsisReused,
 		SynopsisCostUSD: r.SynopsisCostUSD,
 		Pipeline:        r.Pipeline, Cohorts: len(r.Cohorts),
@@ -283,6 +287,11 @@ func Summarize(entries []Entry) Stats {
 	for _, e := range entries {
 		if e.Batched {
 			s.Batched++
+			continue
+		}
+		if e.ProviderClass != "" && e.Usage.InputTokens == 0 {
+			// Refused before it cost anything. Counting it as a free review
+			// would drag the average down.
 			continue
 		}
 		if !e.Known {
