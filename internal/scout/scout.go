@@ -301,7 +301,7 @@ func driveAnthropic(ctx context.Context, opts Options, ts *toolset) (Spend, erro
 		msg, err := client.Messages.New(ctx, params)
 		if err != nil {
 			if turn == 0 {
-				return spend, fmt.Errorf("%s: %w", opts.Model, err)
+				return spend, fmt.Errorf("%s: %w", opts.Model, review.ClassifyProviderError(err, review.APIAnthropic, opts.Model))
 			}
 			ts.notes = append(ts.notes, fmt.Sprintf(
 				"the search for context stopped early after %d turn(s): %v; what is below is what it had found by then", turn, err))

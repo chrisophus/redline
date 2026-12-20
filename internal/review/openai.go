@@ -238,13 +238,16 @@ func openAIStatusError(resp *http.Response) error {
 	var e struct {
 		Error *openAIError `json:"error"`
 	}
+	out := &httpStatusError{
+		Status: resp.StatusCode, Body: string(raw),
+		RetryAfter: parseRetryAfter(resp.Header), msg: resp.Status,
+	}
 	if json.Unmarshal(raw, &e) == nil && e.Error != nil && e.Error.Message != "" {
-		return fmt.Errorf("%s: %s", resp.Status, e.Error.Message)
+		out.msg = fmt.Sprintf("%s: %s", resp.Status, e.Error.Message)
+	} else if msg := strings.TrimSpace(string(raw)); msg != "" {
+		out.msg = fmt.Sprintf("%s: %s", resp.Status, msg)
 	}
-	if msg := strings.TrimSpace(string(raw)); msg != "" {
-		return fmt.Errorf("%s: %s", resp.Status, msg)
-	}
-	return errors.New(resp.Status)
+	return out
 }
 
 // readOpenAIResponse turns one reply into a turn, and returns the assistant
@@ -255,7 +258,9 @@ func readOpenAIResponse(raw []byte) (turnReply, openAIMessage, error) {
 		return turnReply{}, openAIMessage{}, fmt.Errorf("unreadable response: %w", err)
 	}
 	if r.Error != nil && strings.TrimSpace(r.Error.Message) != "" {
-		return turnReply{}, openAIMessage{}, fmt.Errorf("response error: %s", r.Error.Message)
+		return turnReply{}, openAIMessage{}, &httpStatusError{
+			Status: http.StatusOK, Body: string(raw), msg: "response error: " + r.Error.Message,
+		}
 	}
 	t := turnReply{model: r.Model}
 	if r.Usage != nil {

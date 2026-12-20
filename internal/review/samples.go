@@ -118,6 +118,7 @@ func runSamples(ctx context.Context, in Input, opts Options, first *Result) (*Re
 	merged.Samples = opts.Samples
 	var kept []*Result
 	var failures []string
+	var firstErr error
 	for _, s := range out {
 		if s.res != nil {
 			merged.Usage.InputTokens += s.res.Usage.InputTokens
@@ -131,6 +132,9 @@ func runSamples(ctx context.Context, in Input, opts Options, first *Result) (*Re
 		}
 		if s.err != nil {
 			failures = append(failures, s.err.Error())
+			if firstErr == nil {
+				firstErr = s.err
+			}
 			continue
 		}
 		merged.Stubs += s.res.Stubs
@@ -144,7 +148,7 @@ func runSamples(ctx context.Context, in Input, opts Options, first *Result) (*Re
 	if len(kept) == 0 {
 		// Every sample failed, so there is no review. The usage is still on
 		// the result: the calls were paid for whether or not they answered.
-		return merged, fmt.Errorf("all %d samples failed: %s", opts.Samples, failures[0])
+		return merged, fmt.Errorf("all %d samples failed: %w", opts.Samples, firstErr)
 	}
 	merged.Review = unionReviews(kept)
 	merged.StopReason = kept[0].StopReason

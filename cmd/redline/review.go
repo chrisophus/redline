@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -384,7 +385,11 @@ func cmdReview(o opts) error {
 	// guard is what separates a request that was actually sent from one
 	// that never left, such as a dry run or a refusal before the call;
 	// those still write nothing.
-	if out != nil && !o.dryRun && out.Usage.InputTokens > 0 {
+	var perr *review.ProviderError
+	if errors.As(err, &perr) && out != nil {
+		out.ProviderClass = perr.Class
+	}
+	if out != nil && !o.dryRun && (out.Usage.InputTokens > 0 || out.ProviderClass != "") {
 		if rerr := review.Record(o.ledgerDir(), out); rerr != nil {
 			// Not fatal. A review that produced findings has done its job,
 			// and losing a cost line is not worth failing the command over.

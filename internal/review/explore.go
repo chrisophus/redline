@@ -213,7 +213,7 @@ func runExplore(ctx context.Context, in Input, opts Options, res *Result) (*Resu
 			streamErr = fmt.Errorf("review call (turn %d): closing the stream: %w", turn, err)
 		}
 		if streamErr != nil {
-			return res, streamErr
+			return res, ClassifyProviderError(streamErr, APIAnthropic, opts.Model)
 		}
 		msg := &acc
 		res.Turns = turn

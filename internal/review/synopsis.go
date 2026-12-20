@@ -56,6 +56,9 @@ type described struct {
 	CostKnown bool
 	// Failed is why there is no walkthrough, empty when there is one.
 	Failed string
+	// Err is the error behind Failed when there was one, kept so a provider's
+	// refusal can still be recognised after Failed has turned it into text.
+	Err error
 	// Result is the describing call's own result, for the turn counts and
 	// lookups the judging result folds in.
 	Result *Result
@@ -168,7 +171,7 @@ func describe(ctx context.Context, in Input, opts Options, res *Result) describe
 	d.Usage.OutputTokens = 0
 	switch {
 	case err != nil:
-		d.Failed = err.Error()
+		d.Failed, d.Err = err.Error(), err
 		return d
 	case out.Review.Overview == "":
 		d.Failed = "the describing call returned no overview"

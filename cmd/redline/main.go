@@ -30,6 +30,7 @@ import (
 
 	"github.com/chrisophus/redline/internal/pane"
 	"github.com/chrisophus/redline/internal/report"
+	"github.com/chrisophus/redline/internal/review"
 	"github.com/chrisophus/redline/internal/run"
 	"github.com/chrisophus/redline/internal/target"
 )
@@ -45,9 +46,24 @@ var (
 
 func main() {
 	if err := runMain(os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, "redline:", err)
-		os.Exit(1)
+		lines, code := failure(err)
+		for _, l := range lines {
+			fmt.Fprintln(os.Stderr, "redline:", l)
+		}
+		os.Exit(code)
 	}
+}
+
+// failure is what a failed command prints on stderr and the exit code it ends
+// with. An error that is a provider's usage limit, rate limit or overload
+// prints the provider's full answer, then one short line that leads with the
+// cause, and exits 3 or 4. Anything else prints as it is and exits 1.
+func failure(err error) (lines []string, code int) {
+	var pe *review.ProviderError
+	if errors.As(err, &pe) {
+		return []string{err.Error(), pe.Summary()}, pe.ExitCode()
+	}
+	return []string{err.Error()}, 1
 }
 
 type opts struct {

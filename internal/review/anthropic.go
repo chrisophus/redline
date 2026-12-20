@@ -155,6 +155,9 @@ func completeAnthropic(ctx context.Context, opts Options, res *Result) (completi
 	if opts.BaseURL != "" {
 		clientOpts = append(clientOpts, option.WithBaseURL(opts.BaseURL))
 	}
+	// Retries are sendTurn's, which knows a usage limit is not worth one and
+	// honours retry-after; the SDK's own would retry a 429 of either kind.
+	clientOpts = append(clientOpts, option.WithMaxRetries(0))
 	clientOpts = append(clientOpts, option.WithHTTPClient(&http.Client{Transport: idleTransport{}}))
 	conv := &anthropicConversation{
 		client: anthropic.NewClient(clientOpts...),

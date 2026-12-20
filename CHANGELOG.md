@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **A provider's usage limit, rate limit or overload is named on the last
+  line and has its own exit code.** A usage limit exits 3 and is not retried.
+  A 429 that is not a usage limit, a 529 or a 503 is retried (following
+  `retry-after`), and exits 4 if it outlasts the retries. The provider's full
+  answer prints first, then one short line that leads with the cause, with no
+  advice about `--no-synopsis`. The ledger row records `providerClass`. See
+  `docs/exit-codes.md`.
+
 ### Changed
 - **A framed report waits for the host's answer before marking comments
   sent.** After `{type: "redline:send", text}` the buttons say Sending until
