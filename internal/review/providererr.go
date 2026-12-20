@@ -202,3 +202,13 @@ func retryableStatus(err error) bool {
 	return status == http.StatusInternalServerError || status == http.StatusBadGateway ||
 		status == http.StatusGatewayTimeout || status == http.StatusRequestTimeout
 }
+
+// StatusError is a non-200 answer kept with its status, body and retry-after,
+// so ClassifyProviderError can recognise it. Its text is msg. The scout's
+// OpenAI wire uses it for the answers it reads itself.
+func StatusError(resp *http.Response, body []byte, msg string) error {
+	return &httpStatusError{
+		Status: resp.StatusCode, Body: string(body),
+		RetryAfter: parseRetryAfter(resp.Header), msg: msg,
+	}
+}

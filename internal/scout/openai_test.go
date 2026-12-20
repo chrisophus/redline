@@ -3,12 +3,15 @@ package scout
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/chrisophus/redline/internal/review"
 )
 
 // The OpenAI wire runs the same loop as the Anthropic one: the model calls
@@ -216,4 +219,27 @@ func writeOAToolCall(w http.ResponseWriter, name, args, id string) {
 		"usage": map[string]any{"prompt_tokens": 100, "completion_tokens": 20},
 	}
 	_ = json.NewEncoder(w).Encode(resp)
+}
+
+// A usage limit on the scout's OpenAI wire is named the way the review's own
+// calls are, so the command can tell it from a bad request.
+func TestDriveOpenAIClassifiesAUsageLimit(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"error":{"message":"You exceeded your current quota","type":"insufficient_quota"}}`))
+	}))
+	defer srv.Close()
+
+	_, _, err := Run(context.Background(), Options{
+		Root: t.TempDir(), Changed: []string{"x"}, Diff: "d",
+		API: "openai", BaseURL: srv.URL, APIKey: "sk-test", Model: "gpt-5",
+	})
+	var pe *review.ProviderError
+	if !errors.As(err, &pe) || pe.Class != review.ClassUsageLimit {
+		t.Fatalf("err = %v, want a usage-limit ProviderError", err)
+	}
+	if pe.API != review.APIOpenAI || !strings.Contains(err.Error(), "You exceeded your current quota") {
+		t.Errorf("api = %q, text = %v", pe.API, err)
+	}
 }

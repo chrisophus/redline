@@ -169,7 +169,7 @@ func driveOpenAI(ctx context.Context, opts Options, ts *toolset) (Spend, error) 
 		})
 		if err != nil {
 			if turn == 0 {
-				return spend, fmt.Errorf("%s: %w", opts.Model, err)
+				return spend, fmt.Errorf("%s: %w", opts.Model, review.ClassifyProviderError(err, review.APIOpenAI, opts.Model))
 			}
 			ts.notes = append(ts.notes, fmt.Sprintf(
 				"the search for context stopped early after %d turn(s): %v; what is below is what it had found by then", turn, err))
@@ -258,12 +258,12 @@ func postOpenAI(ctx context.Context, opts Options, base string, body oaRequest) 
 	if resp.StatusCode != http.StatusOK {
 		var e oaResponse
 		if json.Unmarshal(raw, &e) == nil && e.Error != nil && e.Error.Message != "" {
-			return nil, fmt.Errorf("%s: %s", resp.Status, e.Error.Message)
+			return nil, review.StatusError(resp, raw, fmt.Sprintf("%s: %s", resp.Status, e.Error.Message))
 		}
 		if msg := strings.TrimSpace(string(raw)); msg != "" {
-			return nil, fmt.Errorf("%s: %s", resp.Status, msg)
+			return nil, review.StatusError(resp, raw, fmt.Sprintf("%s: %s", resp.Status, msg))
 		}
-		return nil, fmt.Errorf("%s", resp.Status)
+		return nil, review.StatusError(resp, raw, resp.Status)
 	}
 	var out oaResponse
 	if err := json.Unmarshal(raw, &out); err != nil {
