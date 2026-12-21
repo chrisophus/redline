@@ -22,7 +22,26 @@ CLAUDE_SETTINGS = json.dumps({
     "disableAllHooks": True,
     "claudeMdExcludes": ["**"],
     "autoMemoryEnabled": False,
+    "permissions": {
+        "blockReadsOutsideWorkingDirectories": True,
+        "deny": ["Read(~/.claude/**)", "Read(~/.claude.json)",
+                 "Read(//**/.credentials.json)"],
+    },
 })
+# Observation flags still go to `redline run`. These flags select behavior
+# inside Redline's API review pipeline, which the Claude CLI does not run.
+REVIEW_VALUE_FLAGS = (
+    "api", "base-url", "api-user", "scout-model", "scout-effort",
+    "synopsis-model", "synopsis-api", "synopsis-base-url", "synopsis-effort",
+    "synopsis-max-cost", "since", "mode", "max-turns", "samples", "note",
+    "note-file", "cache-ttl", "cohorts", "min-cohort-files", "only-cohorts",
+    "ceiling", "max-tokens", "max-cost",
+)
+REVIEW_BOOL_FLAGS = (
+    "defer-context", "no-look", "show-modified-tests", "verify", "repeats",
+    "no-cache", "no-synopsis", "reuse-synopsis", "no-cross-summaries",
+    "cohort-context", "plan", "debug",
+)
 SCHEMA = object_schema({
     "overview": STRING,
     "files": {"type": "array", "items": object_schema({
@@ -87,7 +106,8 @@ def main():
     redline = shutil.which(os.environ.get("REDLINE_REAL_BIN", "redline"))
     if not redline or Path(redline).resolve() == Path(__file__).resolve():
         raise ValueError("set REDLINE_REAL_BIN to the real Redline executable")
-    if len(sys.argv) > 1 and sys.argv[1] != "review":
+    if len(sys.argv) > 1 and (sys.argv[1] != "review" or
+                             any(flag in sys.argv[2:] for flag in ("--dry-run", "--stats"))):
         os.execv(redline, [redline, *sys.argv[1:]])
 
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
@@ -97,21 +117,23 @@ def main():
     destination.add_argument("--session")
     destination.add_argument("--out", type=Path)
     parser.add_argument("--model", default="sonnet")
-    parser.add_argument("--effort", choices=["low", "medium", "high", "max"], default="high")
+    parser.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"], default="high")
     parser.add_argument("--call-turns", type=int, default=35)
     parser.add_argument("--timeout", type=int, default=1800)
-    parser.add_argument("--max-cost")
-    parser.add_argument("--defer-context", action="store_true")
-    parser.add_argument("--since")
+    for name in REVIEW_VALUE_FLAGS:
+        parser.add_argument("--" + name)
+    for name in REVIEW_BOOL_FLAGS:
+        parser.add_argument("--" + name, action="store_true", default=None)
     args, observe = parser.parse_known_args()
     if args.call_turns < 1 or args.timeout < 1:
         parser.error("--call-turns and --timeout must be positive")
-    for name, supplied, reason in (
-            ("--max-cost", args.max_cost is not None, "subscription reviews have no dollar cap"),
-            ("--defer-context", args.defer_context, "the saved session supplies context directly"),
-            ("--since", args.since is not None, "this wrapper reviews the full committed change")):
-        if supplied:
-            print("redline-claude: warning: ignoring " + name + ": " + reason,
+    reasons = {"max-cost": "subscription reviews have no dollar cap",
+               "defer-context": "the saved session supplies context directly",
+               "since": "this wrapper reviews the full committed change"}
+    for name in (*REVIEW_VALUE_FLAGS, *REVIEW_BOOL_FLAGS):
+        if getattr(args, name.replace("-", "_")) is not None:
+            reason = reasons.get(name, "this flag controls Redline's API review pipeline")
+            print("redline-claude: warning: ignoring --" + name + ": " + reason,
                   file=sys.stderr, flush=True)
     if args.session and (not args.session[0].isalnum() or
                          any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-"
@@ -151,15 +173,16 @@ Redline session follows:
     command = [claude, "-p", "--output-format", "json", "--json-schema", json.dumps(SCHEMA),
                "--model", args.model, "--effort", args.effort,
                "--max-turns", str(args.call_turns), "--tools", "Read,Glob,Grep",
-               "--allowedTools", "Read,Glob,Grep", "--strict-mcp-config",
+               "--restricted", "--permission-mode", "dontAsk", "--strict-mcp-config",
                "--mcp-config", '{"mcpServers":{}}',
                *configuration, "--no-session-persistence"]
     print("Reviewing with Claude Code subscription login", file=sys.stderr, flush=True)
     result = subprocess.run(command, input=prompt, cwd=target, env=env,
-                            text=True, stdout=subprocess.PIPE, timeout=args.timeout, check=True)
+                            text=True, stdout=subprocess.PIPE, timeout=args.timeout)
     response = json.loads(result.stdout)
-    if response.get("is_error") or response.get("subtype") != "success":
-        raise ValueError("Claude Code did not complete the review successfully")
+    if result.returncode or response.get("is_error") or response.get("subtype") != "success":
+        detail = response.get("result") or "no error detail returned"
+        raise ValueError("Claude Code did not complete the review successfully: " + str(detail))
     review = response.get("structured_output")
     validate(review)
     if not review["overview"].strip():

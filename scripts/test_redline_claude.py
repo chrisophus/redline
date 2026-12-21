@@ -39,6 +39,8 @@ settings = json.loads(sys.argv[sys.argv.index('--settings') + 1])
 assert settings['disableAllHooks'] is True
 assert settings['claudeMdExcludes'] == ['**']
 assert settings['autoMemoryEnabled'] is False
+assert settings['permissions']['blockReadsOutsideWorkingDirectories'] is True
+assert 'Read(//**/.credentials.json)' in settings['permissions']['deny']
 if 'auth' in sys.argv and 'status' in sys.argv:
     print(json.dumps({'authMethod': os.environ.get('TEST_AUTH', 'claude.ai')}))
 else:
@@ -47,8 +49,13 @@ else:
     assert os.environ.get('CLAUDE_CODE_OAUTH_TOKEN') == os.environ.get('TEST_EXPECTED_TOKEN')
     assert '--bare' not in sys.argv
     assert sys.argv[sys.argv.index('--tools') + 1] == 'Read,Glob,Grep'
+    assert '--allowedTools' not in sys.argv
+    assert '--restricted' in sys.argv
+    assert sys.argv[sys.argv.index('--permission-mode') + 1] == 'dontAsk'
+    assert sys.argv[sys.argv.index('--effort') + 1] == os.environ.get('TEST_EFFORT', 'high')
     assert 'Redline session follows:' in sys.stdin.read()
     print(os.environ['TEST_RESPONSE'])
+    sys.exit(int(os.environ.get('TEST_CLAUDE_EXIT', '0')))
 """)
         self.response = {"subtype": "success", "is_error": False, "structured_output": {
             "overview": "This change fixes retries.", "files": [], "comments": []}}
@@ -59,9 +66,10 @@ else:
         path.chmod(0o755)
         return path
 
-    def run_review(self, response=None, extra=(), auth="claude.ai", token=None):
+    def run_review(self, response=None, extra=(), auth="claude.ai", token=None, effort="high", exit_code=0):
         env = dict(os.environ, REDLINE_REAL_BIN=str(self.redline), CLAUDE_BIN=str(self.claude),
-                   TEST_RESPONSE=json.dumps(response or self.response), TEST_AUTH=auth,
+                   TEST_RESPONSE=json.dumps(response or self.response), TEST_AUTH=auth, TEST_EFFORT=effort,
+                   TEST_CLAUDE_EXIT=str(exit_code),
                    ANTHROPIC_API_KEY="relay-key", ANTHROPIC_BASE_URL="http://relay")
         env.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
         env.pop("TEST_EXPECTED_TOKEN", None)
@@ -69,7 +77,7 @@ else:
             env["CLAUDE_CODE_OAUTH_TOKEN"] = token
             env["TEST_EXPECTED_TOKEN"] = token
         return subprocess.run([str(SCRIPT), "review", "--run", "--pr", "7", "--base", "main",
-                               "--session", "studio", *extra], cwd=self.root, env=env,
+                               "--session", "studio", "--effort", effort, *extra], cwd=self.root, env=env,
                               text=True, capture_output=True)
 
     def test_save_and_render(self):
@@ -115,6 +123,62 @@ else:
         result = self.run_review(auth="oauth_token", token=token)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn(token, result.stdout + result.stderr)
+
+    def test_xhigh_effort_is_forwarded(self):
+        result = self.run_review(effort="xhigh")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_read_tools_are_restricted_to_the_checkout(self):
+        # The fake CLI asserts the tool list, restricted mode, dontAsk mode,
+        # lack of global tool approvals, and the explicit read boundary.
+        result = self.run_review()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_claude_error_text_is_reported(self):
+        for exit_code in (0, 1):
+            with self.subTest(exit_code=exit_code):
+                result = self.run_review(response={"subtype": "success", "is_error": True,
+                                                  "result": "You've hit your usage limit. Try again later."},
+                                         exit_code=exit_code)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("You've hit your usage limit. Try again later.", result.stderr)
+                self.assertEqual((self.session / "review.json").read_text(), self.old)
+
+    def test_each_api_review_flag_is_dropped(self):
+        flags = {
+            "--api": "openai", "--base-url": "http://relay", "--api-user": "reviewer",
+            "--scout-model": "sonnet", "--scout-effort": "low", "--synopsis-model": "sonnet",
+            "--synopsis-api": "openai", "--synopsis-base-url": "http://relay",
+            "--synopsis-effort": "low", "--synopsis-max-cost": "1", "--since": "abc123",
+            "--mode": "explore", "--max-turns": "5", "--samples": "2", "--note": "check retries",
+            "--note-file": "note.txt", "--cache-ttl": "1h", "--cohorts": "2",
+            "--min-cohort-files": "3", "--only-cohorts": "1", "--ceiling": "40000",
+            "--max-tokens": "4000", "--max-cost": "3",
+            "--defer-context": None, "--no-look": None, "--show-modified-tests": None,
+            "--verify": None, "--repeats": None, "--no-cache": None, "--no-synopsis": None,
+            "--reuse-synopsis": None, "--no-cross-summaries": None, "--cohort-context": None,
+            "--plan": None, "--debug": None,
+        }
+        for flag, value in flags.items():
+            with self.subTest(flag=flag):
+                (self.root / "calls.jsonl").unlink(missing_ok=True)
+                result = self.run_review(extra=[flag] if value is None else [flag, value])
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("warning: ignoring " + flag + ":", result.stderr)
+                calls = [json.loads(line) for line in
+                         (self.root / "calls.jsonl").read_text().splitlines()]
+                for call in calls:
+                    self.assertEqual(call, ["run", "--session", "studio", "--pr", "7", "--base", "main"])
+
+    def test_review_read_only_commands_are_forwarded_without_claude(self):
+        for flag in ("--dry-run", "--stats"):
+            with self.subTest(flag=flag):
+                (self.root / "calls.jsonl").unlink(missing_ok=True)
+                result = subprocess.run([str(SCRIPT), "review", flag], cwd=self.root,
+                                        env=dict(os.environ, REDLINE_REAL_BIN=str(self.redline),
+                                                 CLAUDE_BIN="/does-not-exist"), capture_output=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads((self.root / "calls.jsonl").read_text()), ["review", flag])
 
     def test_forward_post_without_claude(self):
         result = subprocess.run([str(SCRIPT), "post", "--pr", "7", "--dry-run"], cwd=self.root,

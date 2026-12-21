@@ -26,6 +26,12 @@ Python 3, Redline, and a current Claude Code CLI must be on the worker. Set
 `--out DIR`. Observation flags are passed to `redline run`. Claude Code gets
 Read, Glob, and Grep tools in the saved target's checkout. Shell and file editing
 tools are unavailable. MCP servers and hooks are disabled for the review call.
+The CLI runs in restricted mode with `dontAsk` and no blanket tool approvals.
+Explicit settings block reads outside working directories and deny Claude
+configuration and credential files. Reads that need permission are denied.
+Symlinks do not grant access to their targets outside the checkout. Use a Claude
+Code version that supports `--restricted` and
+`permissions.blockReadsOutsideWorkingDirectories`.
 The pull request's instruction files can be read as evidence, but are excluded
 from automatic instruction loading. The wrapper does not ask Claude to follow
 repository review instructions.
@@ -39,10 +45,17 @@ seconds, default 1800. The wrapper accepts `--max-cost`, `--defer-context`, and
 with a warning. `--max-cost` does not impose a dollar cap, `--defer-context`
 does not defer the session's context, and `--since` still produces a review of
 the full committed change. It does not produce an incremental recap.
+Other API review flags are also consumed with warnings, including `--verify`,
+`--no-synopsis`, `--cohorts`, `--samples`, `--note`, and `--api`. Their values do
+not reach `redline run` or select behavior in Claude Code. `--effort` accepts
+`low`, `medium`, `high`, `xhigh`, and `max`. `review --dry-run` and `review --stats`
+pass through to Redline without calling Claude Code.
 The wrapper does not report a subscription review as dollar spend. Subscription
 limits still apply. Context providers configured in `.redline.yml`, including
 `redline-scout`, still run during observation and may incur their own API costs.
 Use `--no-context` to skip all context providers when that is required.
+When Claude reports an error, including a usage limit, the wrapper includes
+Claude's result text in its error message and keeps the previous review file.
 
 ## Sandbox Studio
 
@@ -95,3 +108,11 @@ Run the wrapper tests with:
 ```sh
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p 'test_*.py' -v
 ```
+
+A live canary test on Claude Code 2.1.353 used the wrapper's review flags.
+Read returned the file inside the checkout. The result recorded six permission
+denials: outside Read, Read under `/tmp/claude-1000`, Read through an outside
+symlink, Read through a dummy credential symlink, outside Glob, and outside
+Grep. The outside canary contents did not appear in the response. This tests
+the installed CLI's behavior; the mocked tests check that the wrapper keeps
+the flags and settings used for that test.
