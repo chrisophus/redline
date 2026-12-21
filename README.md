@@ -665,6 +665,10 @@ diff.
 
 ### Sending the call through a proxy
 
+To run a review with a local Claude Code subscription login, use the
+[`redline-claude` wrapper](docs/claude-code-reviews.md). It saves Redline's
+review format and can serve as Sandbox Studio's Redline executable.
+
 The call goes to Anthropic's API by default. `--api openai` sends the
 same request over the OpenAI chat completions protocol instead, which is
 what most model gateways and proxies speak whatever model sits behind

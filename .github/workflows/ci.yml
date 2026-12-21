@@ -23,6 +23,9 @@ jobs:
       - run: go build ./...
       - run: go vet ./...
 
+      - name: Claude Code wrapper tests
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p 'test_*.py' -v
+
       # gofmt is not part of the golangci-lint run: v2 moved formatters into
       # their own section and this repo's config declares none. Checked here
       # so an unformatted file fails on the PR that wrote it.

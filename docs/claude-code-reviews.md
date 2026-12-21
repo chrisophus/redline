@@ -1,0 +1,97 @@
+# Review with Claude Code
+
+`scripts/redline-claude` runs Redline's observation, asks the locally signed-in
+Claude Code CLI to review the saved session, and writes `review.json`. It runs
+the observation again to merge the review into the reports and archive it under
+the reviewed head. It supports committed targets, including pull requests.
+
+The wrapper uses Claude Code's subscription login. It checks `claude auth status`
+and accepts `claude.ai` and `oauth_token` authentication methods. It preserves
+`CLAUDE_CODE_OAUTH_TOKEN` for Claude Code and removes inherited Anthropic API
+credentials and provider overrides from the Claude process. It does not extract
+or save subscription tokens. Both the authentication check and review disable
+user, project, and local settings with `--setting-sources ""`. Explicit settings
+disable hooks and auto memory, and exclude instruction files with
+`claudeMdExcludes: ["**"]`. Managed configuration can still apply.
+
+```sh
+claude auth login
+REDLINE_REAL_BIN=/usr/local/bin/redline scripts/redline-claude review \
+  --run --pr 123 --session studio --model sonnet --effort high \
+  --call-turns 35 --allow-missing-coverage --no-lint
+```
+
+Python 3, Redline, and a current Claude Code CLI must be on the worker. Set
+`CLAUDE_BIN` if Claude Code is elsewhere. Pass either `--session NAME` or
+`--out DIR`. Observation flags are passed to `redline run`. Claude Code gets
+Read, Glob, and Grep tools in the saved target's checkout. Shell and file editing
+tools are unavailable. MCP servers and hooks are disabled for the review call.
+The pull request's instruction files can be read as evidence, but are excluded
+from automatic instruction loading. The wrapper does not ask Claude to follow
+repository review instructions.
+The wrapper checks the structured result and writes it atomically. A failed
+Claude call leaves the previous review file in place and exits with an error.
+It does not post a review itself.
+
+`--call-turns` caps Claude Code turns. `--timeout` caps the Claude review call in
+seconds, default 1800. The wrapper accepts `--max-cost`, `--defer-context`, and
+`--since` for compatibility with Studio's API review arguments. It drops each
+with a warning. `--max-cost` does not impose a dollar cap, `--defer-context`
+does not defer the session's context, and `--since` still produces a review of
+the full committed change. It does not produce an incremental recap.
+The wrapper does not report a subscription review as dollar spend. Subscription
+limits still apply. Context providers configured in `.redline.yml`, including
+`redline-scout`, still run during observation and may incur their own API costs.
+Use `--no-context` to skip all context providers when that is required.
+
+## Sandbox Studio
+
+Install the wrapper outside home directories, alongside the real Redline binary.
+Keep the name `redline-claude` so its default `redline` lookup reaches the real
+binary. Point the host's `studio.yaml` at the wrapper:
+
+```yaml
+changes:
+  redline_bin: /usr/local/bin/redline-claude
+  review_login: claude
+```
+
+Use review arguments like these in the lab's `.sandbox/studio.yaml` manifest:
+
+```yaml
+ticket_ready:
+  review: [--model, sonnet, --effort, high, --call-turns, "35", --allow-missing-coverage, --no-lint]
+```
+
+Studio supplies `review --run --pr N --base REF --session studio` and adds
+`--since COMMIT` after the first review. Existing manifests can keep
+`--max-cost` and `--defer-context` when switching between API and CLI reviews.
+Other commands, including `version`, `run`, and `post`, pass through to the real
+Redline binary. Studio can keep its existing dry-run and posting steps.
+
+The Claude CLI must be installed on the worker. Studio can supply its login
+through `CLAUDE_CODE_OAUTH_TOKEN` or link an interactive login into the slot's
+HOME, as it does for agent turns. The review check needs that same login setup.
+Changing `redline_bin` alone does not give the review process a subscription
+login. The review needs a separate HOME and Claude configuration directory that
+the agent under review cannot write. Disabling settings does not protect login
+files from another process that can write them. Studio's `review_login: claude`
+uses a separate review home and supplies the login. Worker provisioning must
+make the executable and login available in the sandbox, with a writable Claude
+configuration directory and network access to
+Anthropic. Do not put credentials in a repository or manifest. The wrapper
+does not change Studio's sandbox or provision authentication.
+
+The CLI invocation follows Anthropic's documented
+[programmatic Claude Code interface](https://code.claude.com/docs/en/headless).
+Anthropic's [authentication terms](https://code.claude.com/docs/en/legal-and-compliance)
+distinguish a user running the unmodified Claude Code binary from an application
+that intermediates subscription credentials. This script runs that binary with
+its own login; it does not establish permission to share one subscription among
+workers or users.
+
+Run the wrapper tests with:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p 'test_*.py' -v
+```
