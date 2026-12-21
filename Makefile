@@ -222,6 +222,8 @@ install-bin: build
 	@echo "$(BINDIR)/$(ADAPTER) -> $(ROOT)/$(ADAPTER)"
 	@ln -sfn $(ROOT)/$(SCOUT) $(BINDIR)/$(SCOUT)
 	@echo "$(BINDIR)/$(SCOUT) -> $(ROOT)/$(SCOUT)"
+	@ln -sfn $(ROOT)/scripts/redline-claude $(BINDIR)/redline-claude
+	@echo "$(BINDIR)/redline-claude -> $(ROOT)/scripts/redline-claude"
 
 # The skill directory is symlinked, not copied, so editing skills/redline/
 # in this checkout is immediately what the agent reads. A copy drifts, and
@@ -257,7 +259,7 @@ install-repo:
 	@echo "note: teammates still need the redline binary on PATH."
 
 uninstall:
-	@rm -f $(BINDIR)/$(BIN) $(BINDIR)/$(ADAPTER) $(BINDIR)/$(SCOUT)
+	@rm -f $(BINDIR)/$(BIN) $(BINDIR)/$(ADAPTER) $(BINDIR)/$(SCOUT) $(BINDIR)/redline-claude
 	@for s in $(SKILLS); do \
 	  if [ -L "$(SKILLDIR)/$$s" ]; then rm -f "$(SKILLDIR)/$$s"; fi; \
 	done
