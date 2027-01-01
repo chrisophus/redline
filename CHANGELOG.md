@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **`redline-claude` keeps its prompt under a size limit.** It used to send
+  the whole session and could fail with "Prompt is too long" on a large change.
+  Over `--max-prompt-bytes` (default 1,000,000), it leaves out expansions,
+  lowest priority first, then the files' full text, and tells the reviewer what
+  it left out. See `docs/claude-code-reviews.md`.
 - **A provider's usage limit, rate limit or overload is named on the last
   line and has its own exit code.** A usage limit exits 3 and is not retried.
   A 429 that is not a usage limit, a 529 or a 503 is retried (following

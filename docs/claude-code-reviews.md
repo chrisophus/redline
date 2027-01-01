@@ -57,6 +57,33 @@ Use `--no-context` to skip all context providers when that is required.
 When Claude reports an error, including a usage limit, the wrapper includes
 Claude's result text in its error message and keeps the previous review file.
 
+## Prompt size
+
+The wrapper sends the whole session to Claude Code in the prompt. A large
+change can push that past the model's context window and fail with "Prompt is
+too long". The wrapper measures the finished prompt in bytes and keeps it under
+`--max-prompt-bytes`, default 1,000,000. That is about 500,000 tokens at the
+roughly 2 bytes to a token seen on a failed request.
+
+A prompt over the limit is trimmed on a copy. The saved `session.json`, and the
+check that it did not change during the review, see the original. What is left
+out, in order:
+
+1. Expansions, whole ones, lowest `priority` first. Among equal priorities the
+   ones that come first in the session go first, so the same session always
+   gives the same prompt.
+2. Only when no expansions are left and the prompt is still too big, the full
+   text of the files (`change.files[].head`).
+
+Diffs, measured findings and prior review comments are never left out. If the
+prompt is over the limit even then, the wrapper stops before calling Claude Code
+and reports the prompt size and the limit. Raise `--max-prompt-bytes` or review
+a smaller change.
+
+When something is left out, the prompt says how many expansions went, by role,
+and that the reviewer can read the source for them. The wrapper prints the same
+line on stderr. The reviewer has Read, Glob and Grep in the checkout.
+
 ## Sandbox Studio
 
 Install the wrapper outside home directories, alongside the real Redline binary.
